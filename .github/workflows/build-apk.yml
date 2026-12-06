@@ -33,9 +33,62 @@ jobs:
           rm -rf /tmp/android-build
           mkdir -p /tmp/android-build/app/src/main/java/com/uy1/inf4077/dechets
           mkdir -p /tmp/android-build/app/src/main/res/values
+          mkdir -p /tmp/android-build/app/src/main/res/mipmap-mdpi
+          mkdir -p /tmp/android-build/app/src/main/res/mipmap-hdpi
+          mkdir -p /tmp/android-build/app/src/main/res/mipmap-xhdpi
+          mkdir -p /tmp/android-build/app/src/main/res/mipmap-xxhdpi
+          mkdir -p /tmp/android-build/app/src/main/res/mipmap-xxxhdpi
+          mkdir -p /tmp/android-build/app/src/main/res/mipmap-anydpi-v26
           mkdir -p /tmp/android-build/app/src/main/assets
 
           cp -r frontend/* /tmp/android-build/app/src/main/assets/
+
+          STANDARD_ICON=""
+          if [ -f "frontend/assets/icons/icon-512x512.png" ]; then
+            STANDARD_ICON="frontend/assets/icons/icon-512x512.png"
+          elif [ -f "frontend/assets/icons/icon-192x192.png" ]; then
+            STANDARD_ICON="frontend/assets/icons/icon-192x192.png"
+          fi
+
+          ROUND_ICON="$STANDARD_ICON"
+          if [ -f "frontend/assets/icons/maskable-icon.png" ]; then
+            ROUND_ICON="frontend/assets/icons/maskable-icon.png"
+          fi
+
+          if [ -n "$STANDARD_ICON" ]; then
+            for mipmap_dir in /tmp/android-build/app/src/main/res/mipmap-mdpi \
+                              /tmp/android-build/app/src/main/res/mipmap-hdpi \
+                              /tmp/android-build/app/src/main/res/mipmap-xhdpi \
+                              /tmp/android-build/app/src/main/res/mipmap-xxhdpi \
+                              /tmp/android-build/app/src/main/res/mipmap-xxxhdpi; do
+              cp "$STANDARD_ICON" "$mipmap_dir/ic_launcher.png"
+              cp "$ROUND_ICON" "$mipmap_dir/ic_launcher_round.png"
+              cp "$ROUND_ICON" "$mipmap_dir/ic_launcher_foreground.png"
+            done
+
+            cat <<'EOF' > /tmp/android-build/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+
+            cat <<'EOF' > /tmp/android-build/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+
+            cat <<'EOF' > /tmp/android-build/app/src/main/res/values/colors.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#FFFFFF</color>
+          </resources>
+          EOF
+          fi
 
           cat <<'EOF' > /tmp/android-build/settings.gradle
           rootProject.name = "CollecteDechets"
@@ -106,6 +159,8 @@ jobs:
 
               <application
                   android:label="@string/app_name"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
                   android:usesCleartextTraffic="true"
                   android:allowBackup="true">
                   <activity
