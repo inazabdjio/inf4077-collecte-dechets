@@ -1,0 +1,306 @@
+/* Couche d'acces API Python (Render) avec repli local si hors ligne */
+
+export const API_BASE_URL = window.API_BASE_URL || "http://localhost:8000";
+
+const SESSION_KEY = "inf4077_session_user";
+const FALLBACK_DB_KEY = "inf4077_local_store_v1";
+
+export function saveSession(user) {
+  localStorage.setItem(SESSION_KEY, JSON.stringify(user));
+}
+
+export function getSession() {
+  const raw = localStorage.getItem(SESSION_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+export function clearSession() {
+  localStorage.removeItem(SESSION_KEY);
+}
+
+function getLocalStore() {
+  const raw = localStorage.getItem(FALLBACK_DB_KEY);
+  if (raw) {
+    try {
+      return JSON.parse(raw);
+    } catch {}
+  }
+  const initial = {
+    users: [],
+    collections: [],
+    payments: []
+  };
+  localStorage.setItem(FALLBACK_DB_KEY, JSON.stringify(initial));
+  return initial;
+}
+
+function setLocalStore(db) {
+  localStorage.setItem(FALLBACK_DB_KEY, JSON.stringify(db));
+}
+
+async function requestApi(path, options = {}) {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    headers: { "Content-Type": "application/json" },
+    ...options
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Erreur serveur (${res.status})`);
+  }
+  return res.json();
+}
+
+export const ApiService = {
+  async login(phone, pin) {
+    try {
+      return await requestApi("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ phone: phone.trim(), pin: pin.trim() })
+      });
+    } catch (err) {
+      if (err.message && !err.message.includes("Failed to fetch") && !err.message.includes("NetworkError")) {
+        throw err;
+      }
+      const db = getLocalStore();
+      const user = db.users.find((u) => u.phone === phone.trim() && u.pin === pin.trim());
+      if (!user) throw new Error("Telephone ou code PIN incorrect.");
+      return { user };
+    }
+  },
+
+  async register(payload) {
+    try {
+      return await requestApi("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    } catch (err) {
+      if (err.message && !err.message.includes("Failed to fetch") && !err.message.includes("NetworkError")) {
+        throw err;
+      }
+      const db = getLocalStore();
+      if (db.users.some((u) => u.phone === payload.phone.trim())) {
+        throw new Error("Ce numero de telephone est deja enregistre.");
+      }
+      const role = ["CLIENT", "EMPLOYEE", "ADMIN"].includes(payload.role) ? payload.role : "CLIENT";
+      const plan = role === "ADMIN" || payload.plan_type === "VIP" ? "VIP" : "STANDARD";
+      const user = {
+        id: Date.now(),
+        full_name: payload.full_name.trim(),
+        phone: payload.phone.trim(),
+        pin: payload.pin.trim(),
+        role,
+        plan_type: plan,
+        weekly_quota_kg: role === "ADMIN" ? 999 : plan === "VIP" ? 100 : 25,
+        zone_name: payload.zone_name.trim() || "Biyem-Assi",
+        responsibilities:
+          role === "ADMIN"
+            ? "Gestion globale, plannings, personnel et paiements"
+            : role === "EMPLOYEE"
+            ? "Collecte et suivi des operations affectees"
+            : ""
+      };
+      db.users.unshift(user);
+      setLocalStore(db);
+      return { user };
+    }
+  },
+
+  async listUsers() {
+    try {
+      return await requestApi("/api/users");
+    } catch {
+      return { users: getLocalStore().users };
+    }
+  },
+
+  async createEmployee(payload) {
+    try {
+      return await requestApi("/api/employees", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+    } catch {
+      const db = getLocalStore();
+      const emp = {
+        id: Date.now(),
+        full_name: payload.full_name.trim(),
+        phone: payload.phone.trim(),
+        pin: payload.pin || "1234",
+        role: "EMPLOYEE",
+        plan_type: "STANDARD",
+        weekly_quota_kg: 0,
+        zone_name: payload.zone_name.trim() || "Biyem-Assi",
+        responsibilities: payload.responsibilities.trim()
+      };
+      db.users.unshift(emp);
+      setLocalStore(db);
+      return { employee: emp };
+    }
+  },
+
+  async listCollections(user) {
+    try {
+      const params = new URLSearchParams({ user_id: String(user.id), role: user.role });
+      return await requestApi(`/api/collections?${params.toString()}`);
+    } catch {
+      const db = getLocalStore();
+      const enriched = db.collections.map((c) => {
+        const client = db.users.find((u) => u.id === c.user_id) || {};
+        const emp = db.users.find((u) => u.id === c.assigned_employee_id) || {};
+        return {
+          ...c,
+          client_name: client.full_name || "Client",
+          zone_name: client.zone_name || "",
+          employee_name: emp.full_name || null
+        };
+      });
+      if (user.role === "ADMIN") return { collections: enriched };
+      if (user.role === "EMPLOYEE") {
+        return { collections: enriched.filter((c) => c.assigned_employee_id === user.id) };
+      }
+      return { collections: enriched.filter((c) => c.user_id === user.id) };
+    }
+  },
+
+  async createCollection(user, payload) {
+    try {
+      return await requestApi("/api/collections", {
+        method: "POST",
+        body: JSON.stringify({ user_id: user.id, ...payload })
+      });
+    } catch {
+      const db = getLocalStore();
+      const qty = Math.max(0.5, Number(payload.quantity_kg) || 10);
+      const plan = (user.plan_type || "STANDARD").toUpperCase();
+      const stype = (payload.service_type || "PLANIFIEE").toUpperCase();
+      const days = Array.isArray(payload.days) ? payload.days : [];
+
+      let excessKg = 0;
+      let extraFee = 0;
+      let totalAmount = 0;
+      let paymentKind = "ABONNEMENT_STANDARD";
+
+      if (stype === "EXPRESS_VIP") {
+        totalAmount = plan === "VIP" ? 0 : 2000;
+        paymentKind = plan === "VIP" ? "AVANTAGE_VIP_INCLUS" : "SERVICE_EXPRESS_VIP";
+      } else if (stype === "A_LA_DEMANDE") {
+        totalAmount = Math.round(qty * (plan === "VIP" ? 50 : 100) * 100) / 100;
+        paymentKind = "COLLECTE_A_LA_DEMANDE";
+      } else if (plan === "VIP") {
+        totalAmount = 1500;
+        paymentKind = "ABONNEMENT_MENSUEL_VIP";
+      } else {
+        const quota = Number(user.weekly_quota_kg || 25);
+        const base = 500 * Math.max(1, days.length);
+        excessKg = Math.round(Math.max(0, qty - quota) * 100) / 100;
+        extraFee = Math.round(excessKg * 80 * 100) / 100;
+        totalAmount = Math.round((base + extraFee) * 100) / 100;
+        paymentKind = extraFee > 0 ? "SUPPLEMENT_QUOTA_STANDARD" : "ABONNEMENT_STANDARD";
+      }
+
+      const order = {
+        id: Date.now(),
+        user_id: user.id,
+        service_type: stype,
+        frequency: payload.frequency || "HEBDOMADAIRE",
+        period_label: payload.period_label || "Semaine courante",
+        days_label: days.length ? days.join(", ") : payload.period_label || "Semaine courante",
+        quantity_kg: qty,
+        excess_kg: excessKg,
+        extra_fee: extraFee,
+        total_amount: totalAmount,
+        status: "PAYEE_EN_ATTENTE",
+        assigned_employee_id: null,
+        created_at: new Date().toISOString()
+      };
+
+      const payment = {
+        id: Date.now() + 1,
+        user_id: user.id,
+        collection_id: order.id,
+        payment_kind: paymentKind,
+        method: payload.payment_method || "MTN_MOMO",
+        reference: `TX-${Date.now()}-${order.id}`,
+        amount: totalAmount,
+        status: "CONFIRME",
+        created_at: new Date().toISOString()
+      };
+
+      db.collections.unshift(order);
+      db.payments.unshift(payment);
+      setLocalStore(db);
+      return { collection: order, payment };
+    }
+  },
+
+  async assignEmployee(collectionId, employeeId) {
+    try {
+      return await requestApi("/api/collections/assign", {
+        method: "POST",
+        body: JSON.stringify({ collection_id: collectionId, employee_id: employeeId })
+      });
+    } catch {
+      const db = getLocalStore();
+      const col = db.collections.find((c) => c.id === collectionId);
+      if (col) {
+        col.assigned_employee_id = Number(employeeId);
+        col.status = "AFFECTEE";
+        setLocalStore(db);
+      }
+      return { collection: col };
+    }
+  },
+
+  async updateStatus(collectionId, status) {
+    try {
+      return await requestApi(`/api/collections/${collectionId}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status })
+      });
+    } catch {
+      const db = getLocalStore();
+      const col = db.collections.find((c) => c.id === collectionId);
+      if (col) {
+        col.status = status;
+        setLocalStore(db);
+      }
+      return { collection: col };
+    }
+  },
+
+  async listPayments(user) {
+    try {
+      const params = new URLSearchParams({ user_id: String(user.id), role: user.role });
+      return await requestApi(`/api/payments?${params.toString()}`);
+    } catch {
+      const db = getLocalStore();
+      const rows = user.role === "ADMIN" ? db.payments : db.payments.filter((p) => p.user_id === user.id);
+      return { payments: rows };
+    }
+  },
+
+  async askChatbot(question) {
+    try {
+      return await requestApi("/api/chatbot/ask", {
+        method: "POST",
+        body: JSON.stringify({ question })
+      });
+    } catch {
+      return null;
+    }
+  },
+
+  async fetchBenchmark() {
+    try {
+      return await requestApi("/api/chatbot/benchmark");
+    } catch {
+      return null;
+    }
+  }
+};

@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Collecte des Dechets — Connexion</title>
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <h1>Collecte des Dechets</h1>
+        <p>Gestion des abonnements, collectes et paiements</p>
+      </div>
+      <div class="topbar-right">
+        <span class="badge-role">AUTHENTIFICATION</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-wrap auth-wrap">
+    <section class="card stack">
+      <div>
+        <h2 class="card-title">Connexion & Inscription</h2>
+        <p class="muted">
+          Connectez-vous avec votre compte ou creez un compte (Client, Employe ou Administrateur) puis connectez-vous.
+        </p>
+      </div>
+
+      <div class="tabs-bar">
+        <button id="tabLogin" type="button" class="tab-btn active">Se connecter</button>
+        <button id="tabRegister" type="button" class="tab-btn">Creer un compte</button>
+      </div>
+
+      <form id="loginForm" class="stack">
+        <label class="form-group">
+          <span>Numero de telephone</span>
+          <input id="loginPhone" type="tel" placeholder="Numero de telephone" required />
+        </label>
+
+        <label class="form-group">
+          <span>Code PIN</span>
+          <input id="loginPin" type="password" placeholder="Code PIN" required />
+        </label>
+
+        <button type="submit" class="btn btn-primary">Connexion</button>
+      </form>
+
+      <form id="registerForm" class="stack hidden">
+        <label class="form-group">
+          <span>Nom complet</span>
+          <input id="regName" type="text" placeholder="Nom complet" required />
+        </label>
+
+        <div class="grid-2">
+          <label class="form-group">
+            <span>Telephone</span>
+            <input id="regPhone" type="tel" placeholder="Numero de telephone" required />
+          </label>
+
+          <label class="form-group">
+            <span>Code PIN (min. 4 caracteres)</span>
+            <input id="regPin" type="password" minlength="4" placeholder="Code PIN" required />
+          </label>
+        </div>
+
+        <div class="grid-2">
+          <label class="form-group">
+            <span>Role</span>
+            <select id="regRole">
+              <option value="CLIENT">Client</option>
+              <option value="EMPLOYEE">Employe</option>
+              <option value="ADMIN">Administrateur</option>
+            </select>
+          </label>
+
+          <label class="form-group">
+            <span>Formule (si Client)</span>
+            <select id="regPlan">
+              <option value="STANDARD">Standard</option>
+              <option value="VIP">VIP</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="form-group">
+          <span>Zone / Quartier</span>
+          <input id="regZone" type="text" placeholder="Zone ou quartier" required />
+        </label>
+
+        <button type="submit" class="btn btn-primary">Creer le compte</button>
+      </form>
+
+      <div id="authAlert" class="alert hidden"></div>
+    </section>
+  </main>
+
+  <script type="module" src="./js/auth.js"></script>
+</body>
+</html>

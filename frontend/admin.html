@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Administration — Collecte des Dechets</title>
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <header class="topbar theme-admin">
+    <div class="topbar-inner">
+      <div class="brand">
+        <h1>Administration — Collecte des Dechets</h1>
+        <p id="adminMeta">Pilotage des collectes, du personnel, des clients et des paiements</p>
+      </div>
+      <div class="topbar-right">
+        <span class="badge-role">ADMIN</span>
+        <button id="btnLogout" type="button" class="btn btn-ghost btn-sm">Deconnexion</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-wrap">
+    <div class="stack">
+      <section class="card stack">
+        <h2 class="card-title">Indicateurs generaux</h2>
+        <div id="adminStats" class="stats-grid"></div>
+        <div id="adminAlert" class="alert hidden"></div>
+      </section>
+
+      <div class="layout-main with-sidebar">
+        <div class="stack">
+          <!-- AJOUTER UN MEMBRE DU PERSONNEL -->
+          <section class="card stack">
+            <div>
+              <h2 class="card-title">Enregistrer un membre du personnel</h2>
+              <p class="muted">Renseignez l'identite, les coordonnees, la zone et les responsabilites d'affectation.</p>
+            </div>
+            <form id="employeeForm" class="stack">
+              <div class="grid-2">
+                <label class="form-group">
+                  <span>Nom complet</span>
+                  <input id="empName" type="text" placeholder="Ex. Serge Essomba" required />
+                </label>
+                <label class="form-group">
+                  <span>Telephone</span>
+                  <input id="empPhone" type="tel" placeholder="Ex. 691223344" required />
+                </label>
+              </div>
+              <div class="grid-2">
+                <label class="form-group">
+                  <span>Zone d'affectation</span>
+                  <input id="empZone" type="text" value="Biyem-Assi" required />
+                </label>
+                <label class="form-group">
+                  <span>Code PIN initial</span>
+                  <input id="empPin" type="text" value="1234" required />
+                </label>
+              </div>
+              <label class="form-group">
+                <span>Responsabilites</span>
+                <input id="empResp" type="text" value="Collecte menagere, demandes ponctuelles et suivi d'itineraire" required />
+              </label>
+              <button type="submit" class="btn btn-primary">Ajouter l'employe</button>
+            </form>
+          </section>
+
+          <!-- AFFECTATION DES COLLECTES -->
+          <section class="card stack">
+            <div>
+              <h2 class="card-title">Collectes & Affectation du personnel</h2>
+              <p class="muted">Assignez un employe aux collectes planifiees ou a la demande et suivez leur avancement.</p>
+            </div>
+            <div id="adminCollectionsList" class="stack"></div>
+          </section>
+
+          <!-- CLIENTS & PERSONNEL -->
+          <section class="card stack">
+            <div>
+              <h2 class="card-title">Comptes Clients (Standard / VIP) & Personnel</h2>
+              <p class="muted">Liste des utilisateurs inscrits et leurs parametres de service.</p>
+            </div>
+            <div id="adminUsersList" class="stack"></div>
+          </section>
+
+          <!-- JOURNAL DES PAIEMENTS -->
+          <section class="card stack">
+            <div>
+              <h2 class="card-title">Journal des paiements</h2>
+              <p class="muted">Transactions enregistrees (abonnements, supplements quota, collectes a la demande).</p>
+            </div>
+            <div id="adminPaymentsList" class="stack"></div>
+          </section>
+        </div>
+
+        <aside class="stack">
+          <section class="card stack">
+            <div class="chat-header">
+              <h2 class="card-title">Assistant & Benchmark</h2>
+              <button id="btnBenchmark" type="button" class="btn btn-secondary btn-sm">Evaluer Benchmark</button>
+            </div>
+            <p class="muted">Testez le chatbot et verifiez son score sur les paires questions-reponses de reference.</p>
+            <div id="chatLog" class="chat-box"></div>
+            <form id="chatForm" class="chat-form">
+              <input id="chatInput" type="text" placeholder="Tester une question..." required />
+              <button type="submit" class="btn btn-primary btn-sm">Envoyer</button>
+            </form>
+            <div id="benchmarkBox" class="benchmark-panel hidden"></div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="./js/admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,175 @@
+name: Build Lightweight Android APK (< 5 MB)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Create minimal Android wrapper on the fly
+        run: |
+          rm -rf /tmp/android-build
+          mkdir -p /tmp/android-build/app/src/main/java/com/uy1/inf4077/dechets
+          mkdir -p /tmp/android-build/app/src/main/res/values
+          mkdir -p /tmp/android-build/app/src/main/assets
+
+          cp -r frontend/* /tmp/android-build/app/src/main/assets/
+
+          cat <<'EOF' > /tmp/android-build/settings.gradle
+          rootProject.name = "CollecteDechets"
+          include ':app'
+          EOF
+
+          cat <<'EOF' > /tmp/android-build/build.gradle
+          buildscript {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+              dependencies {
+                  classpath 'com.android.tools.build:gradle:8.2.2'
+              }
+          }
+          allprojects {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          EOF
+
+          cat <<'EOF' > /tmp/android-build/app/build.gradle
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.uy1.inf4077.dechets'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.uy1.inf4077.dechets"
+                  minSdk 23
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0.0"
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled true
+                      shrinkResources true
+                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+                  }
+                  debug {
+                      minifyEnabled true
+                      shrinkResources true
+                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+                  }
+              }
+          }
+
+          dependencies {
+          }
+          EOF
+
+          cat <<'EOF' > /tmp/android-build/app/proguard-rules.pro
+          -dontwarn android.**
+          EOF
+
+          cat <<'EOF' > /tmp/android-build/app/src/main/res/values/strings.xml
+          <resources>
+              <string name="app_name">Collecte Dechets</string>
+          </resources>
+          EOF
+
+          cat <<'EOF' > /tmp/android-build/app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+
+              <application
+                  android:label="@string/app_name"
+                  android:usesCleartextTraffic="true"
+                  android:allowBackup="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat <<'EOF' > /tmp/android-build/app/src/main/java/com/uy1/inf4077/dechets/MainActivity.java
+          package com.uy1.inf4077.dechets;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  WebView webView = new WebView(this);
+                  setContentView(webView);
+
+                  WebSettings settings = webView.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setAllowFileAccessFromFileURLs(true);
+                  settings.setAllowUniversalAccessFromFileURLs(true);
+
+                  webView.setWebViewClient(new WebViewClient());
+                  webView.loadUrl("file:///android_asset/index.html");
+              }
+          }
+          EOF
+
+      - name: Build APK with Gradle
+        run: |
+          cd /tmp/android-build
+          gradle assembleDebug --no-daemon
+
+      - name: Check APK size (< 5 MB)
+        run: |
+          APK_PATH="/tmp/android-build/app/build/outputs/apk/debug/app-debug.apk"
+          SIZE_BYTES=$(stat -c\%s "$APK_PATH")
+          SIZE_MB=$(awk "BEGIN {printf \"\%.2f\", $SIZE_BYTES / (1024 * 1024)}")
+          echo "APK size: ${SIZE_MB} MB (${SIZE_BYTES} bytes)"
+          if [ "$SIZE_BYTES" -ge 5242880 ]; then
+            echo "ERROR: APK size (${SIZE_MB} MB) exceeds 5 MB limit!"
+            exit 1
+          fi
+          mkdir -p apk-output
+          cp "$APK_PATH" apk-output/collecte-dechets.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: collecte-dechets-apk
+          path: apk-output/collecte-dechets.apk
+          if-no-files-found: error
