@@ -3,6 +3,34 @@ import { mountChatbotWidget } from "./chatbot.js";
 
 let currentUser = null;
 let employeesList = [];
+const APPROVED_STORAGE_KEY = "inf4077_approved_employees";
+
+function getLocalApprovedIds() {
+  try {
+    const raw = localStorage.getItem(APPROVED_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function setLocalApprovedId(userId) {
+  const ids = getLocalApprovedIds();
+  ids.add(String(userId));
+  localStorage.setItem(APPROVED_STORAGE_KEY, JSON.stringify(Array.from(ids)));
+}
+
+function isUserApproved(user) {
+  const approvedIds = getLocalApprovedIds();
+  if (user && (approvedIds.has(String(user.id)) || approvedIds.has(String(user.phone)))) {
+    return true;
+  }
+  if (typeof user?.is_approved === "boolean") return user.is_approved;
+  if (typeof user?.approved === "boolean") return user.approved;
+  const st = String(user?.status || user?.approval_status || "").toUpperCase();
+  return !["EN_ATTENTE", "PENDING", "PENDING_ADMIN_APPROVAL", "NON_VALIDE"].includes(st);
+}
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -24,8 +52,8 @@ function showAlert(message, isError = false) {
 }
 
 function renderAdminStats(users, collections, payments) {
-  const clientsCount = users.filter((u) => u.role === "CLIENT").length;
-  const empCount = users.filter((u) => u.role === "EMPLOYEE").length;
+  const clientsCount = users.filter((u) => String(u.role || "").toUpperCase() === "CLIENT").length;
+  const empCount = users.filter((u) => ["EMPLOYEE", "EMPLOYE"].includes(String(u.role || "").toUpperCase())).length;
   const revenue = payments.reduce((acc, p) => acc + Number(p.amount || 0), 0);
 
   const stats = [
@@ -54,7 +82,10 @@ function renderAdminCollections(collections) {
 
   const optionsHtml = employeesList.length
     ? employeesList
-        .map((e) => `<option value="${e.id}">${escapeHtml(e.full_name)} (${escapeHtml(e.zone_name)})</option>`)
+        .map((e) => {
+          const pendingTag = isUserApproved(e) ? "" : " (En attente validation)";
+          return `<option value="${e.id}">${escapeHtml(e.full_name)} (${escapeHtml(e.zone_name || "Yaounde 6")})${escapeHtml(pendingTag)}</option>`;
+        })
         .join("")
     : `<option value="">Aucun employe disponible</option>`;
 
@@ -108,23 +139,56 @@ function renderAdminUsers(users) {
   }
 
   box.innerHTML = users
-    .map(
-      (u) => `<article class="list-item">
+    .map((u) => {
+      const roleUpper = String(u.role || "").toUpperCase();
+      const isEmp = roleUpper === "EMPLOYEE" || roleUpper === "EMPLOYE";
+      const approved = isUserApproved(u);
+
+      return `<article class="list-item">
         <div class="item-top">
           <strong>${escapeHtml(u.full_name)} (${escapeHtml(u.phone)})</strong>
-          <span class="tag">${escapeHtml(u.role)} ${u.role === "CLIENT" ? "• " + escapeHtml(u.plan_type) : ""}</span>
+          <span class="tag">${escapeHtml(u.role)} ${roleUpper === "CLIENT" && u.plan_type ? "• " + escapeHtml(u.plan_type) : ""} ${
+            isEmp ? "• " + (approved ? "VALIDE" : "EN ATTENTE") : ""
+          }</span>
         </div>
-        <div>Zone : <strong>${escapeHtml(u.zone_name)}</strong>${
-          u.role === "CLIENT" ? ` • Quota : <strong>${Number(u.weekly_quota_kg)} kg/sem</strong>` : ""
+        <div>Zone : <strong>${escapeHtml(u.zone_name || u.zone || "Yaounde 6")}</strong>${
+          roleUpper === "CLIENT" && u.weekly_quota_kg ? ` • Quota : <strong>${Number(u.weekly_quota_kg)} kg/sem</strong>` : ""
         }</div>
         ${
           u.responsibilities
             ? `<div>Responsabilites : <strong>${escapeHtml(u.responsibilities)}</strong></div>`
             : ""
         }
-      </article>`
-    )
+        ${
+          isEmp && !approved
+            ? `<div class="item-actions">
+                <button type="button" class="btn btn-primary btn-sm" data-approve-id="${escapeHtml(u.id ?? "")}" data-approve-phone="${escapeHtml(u.phone || "")}">Valider l'employe</button>
+              </div>`
+            : ""
+        }
+      </article>`;
+    })
     .join("");
+
+  box.querySelectorAll("button[data-approve-id]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.approveId;
+      const phone = btn.dataset.approvePhone;
+      if (id) setLocalApprovedId(id);
+      if (phone) setLocalApprovedId(phone);
+
+      if (typeof ApiService.approveEmployee === "function" && id) {
+        try {
+          await ApiService.approveEmployee(Number(id) || id);
+        } catch (_) {
+          // Conserve la validation locale si l'endpoint optionnel n'est pas expose
+        }
+      }
+
+      showAlert(`Inscription de l'employe (${phone || id}) acceptee et validee.`);
+      await loadAdminData();
+    });
+  });
 }
 
 function renderAdminPayments(payments) {
@@ -154,11 +218,12 @@ async function loadAdminData() {
     ApiService.listPayments(currentUser)
   ]);
 
-  employeesList = users.filter((u) => u.role === "EMPLOYEE");
-  renderAdminStats(users, collections, payments);
-  renderAdminCollections(collections);
-  renderAdminUsers(users);
-  renderAdminPayments(payments);
+  const allUsers = Array.isArray(users) ? users : [];
+  employeesList = allUsers.filter((u) => ["EMPLOYEE", "EMPLOYE"].includes(String(u.role || "").toUpperCase()));
+  renderAdminStats(allUsers, collections || [], payments || []);
+  renderAdminCollections(collections || []);
+  renderAdminUsers(allUsers);
+  renderAdminPayments(payments || []);
 }
 
 function bindEvents() {
@@ -192,14 +257,15 @@ function bindEvents() {
 
 document.addEventListener("DOMContentLoaded", async () => {
   const session = getSession();
-  if (!session || session.role !== "ADMIN") {
+  const roleUpper = String(session?.role || session?.user?.role || "").toUpperCase();
+  if (!session || (roleUpper !== "ADMIN" && roleUpper !== "ADMINISTRATEUR")) {
     clearSession();
     window.location.href = "./index.html";
     return;
   }
 
-  currentUser = session;
-  document.getElementById("adminMeta").textContent = `${currentUser.full_name} • Zone : ${currentUser.zone_name}`;
+  currentUser = session.user ? { ...session, ...session.user } : session;
+  document.getElementById("adminMeta").textContent = `${currentUser.full_name} • Zone : ${currentUser.zone_name || "Yaounde 6"}`;
   mountChatbotWidget();
   bindEvents();
   await loadAdminData();

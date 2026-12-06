@@ -28,6 +28,7 @@
             <h2 class="card-title">Mes affectations & Responsabilites</h2>
             <p id="empResponsibilities" class="muted"></p>
           </div>
+          <div id="empApprovalBanner" class="alert hidden"></div>
           <div id="empStats" class="stats-grid"></div>
         </section>
 
@@ -44,16 +45,16 @@
       <aside class="stack">
         <section class="card stack">
           <div class="chat-header">
-            <h2 class="card-title">Assistant Terrain</h2>
-            <button id="btnBenchmark" type="button" class="btn btn-secondary btn-sm">Benchmark</button>
+            <h2 class="card-title">Assistant Terrain & Benchmark</h2>
+            <button id="btnBenchmark" type="button" class="btn btn-secondary btn-sm">Evaluer Benchmark</button>
           </div>
-          <p class="muted">Rappels sur les regles de service et procedures de collecte.</p>
+          <p class="muted">Rappels sur les regles de service, procedures de collecte et evaluation du benchmark.</p>
+          <div id="benchmarkBox" class="benchmark-panel"></div>
           <div id="chatLog" class="chat-box"></div>
           <form id="chatForm" class="chat-form">
             <input id="chatInput" type="text" placeholder="Votre question..." required />
             <button type="submit" class="btn btn-primary btn-sm">Envoyer</button>
           </form>
-          <div id="benchmarkBox" class="benchmark-panel hidden"></div>
         </section>
       </aside>
     </div>
