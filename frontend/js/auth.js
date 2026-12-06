@@ -1,4 +1,4 @@
-import { apiFetch, setSession, clearSession, getSession } from "./api.js";
+import { ApiService, saveSession, clearSession, getSession } from "./api.js";
 
 const loginTab = document.getElementById("loginTab");
 const registerTab = document.getElementById("registerTab");
@@ -32,15 +32,22 @@ function showAuthMessage(targetOrText, maybeText, isError = false) {
   el.textContent = text;
   el.style.display = text ? "block" : "none";
   el.className = text
-    ? `alert ${errorFlag ? "alert-error" : "alert-success"}`
+    ? `alert ${errorFlag ? "alert-error error" : "alert-success"}`
     : "alert";
 }
 
+function normalizeRole(rawRole) {
+  const r = String(rawRole || "CLIENT").trim().toUpperCase();
+  if (r === "ADMIN" || r === "ADMINISTRATEUR") return "ADMIN";
+  if (r === "EMPLOYE" || r === "EMPLOYEE" || r === "STAFF") return "EMPLOYEE";
+  return "CLIENT";
+}
+
 function redirectByRole(user) {
-  const role = (user?.role || "").toLowerCase();
-  if (role === "admin" || role === "administrateur") {
+  const role = normalizeRole(user?.role);
+  if (role === "ADMIN") {
     window.location.href = "./admin.html";
-  } else if (role === "employe" || role === "employee" || role === "staff") {
+  } else if (role === "EMPLOYEE") {
     window.location.href = "./employe.html";
   } else {
     window.location.href = "./client.html";
@@ -58,18 +65,15 @@ function switchMode(mode) {
 
 function syncRegisterFields() {
   if (!roleSelect) return;
-  const role = (roleSelect.value || "client").toLowerCase();
-  const isClient = role === "client";
-  const isEmployee = role === "employe" || role === "employee";
-
+  const role = normalizeRole(roleSelect.value);
   if (planGroup) {
-    planGroup.style.display = isClient ? "block" : "none";
+    planGroup.style.display = role === "CLIENT" ? "block" : "none";
   }
   if (zoneGroup) {
     zoneGroup.style.display = "block";
   }
 
-  if (isEmployee) {
+  if (role === "EMPLOYEE") {
     showAuthMessage(
       messageBox,
       "Note : l'inscription d'un employe necessite une verification et validation par l'administrateur.",
@@ -80,10 +84,10 @@ function syncRegisterFields() {
   }
 }
 
-// Redirection automatique vers le dashboard si une session active existe
+// Redirection automatique si une session est deja active
 const existingSession = getSession();
-if (existingSession && existingSession.user) {
-  redirectByRole(existingSession.user);
+if (existingSession && existingSession.role) {
+  redirectByRole(existingSession);
 }
 
 if (loginTab) {
@@ -113,18 +117,14 @@ if (loginForm) {
     }
 
     try {
-      const data = await apiFetch("/api/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ phone, pin }),
-      });
-
-      const user = data.user || data;
-      setSession({
-        token: data.token || data.access_token || "",
-        user,
-      });
-
-      redirectByRole(user);
+      const data = await ApiService.login(phone, pin);
+      const rawUser = data?.user || data;
+      const sessionUser = {
+        ...rawUser,
+        role: normalizeRole(rawUser?.role)
+      };
+      saveSession(sessionUser);
+      redirectByRole(sessionUser);
     } catch (err) {
       showAuthMessage(messageBox, err?.message || "Erreur lors de la connexion.", true);
     }
@@ -139,9 +139,10 @@ if (registerForm) {
     const fullName = document.getElementById("regName")?.value.trim() || "";
     const phone = document.getElementById("regPhone")?.value.trim() || "";
     const pin = document.getElementById("regPin")?.value.trim() || "";
-    const role = (document.getElementById("regRole")?.value || "client").toLowerCase();
-    const isEmployee = role === "employe" || role === "employee";
-    const plan = role === "client" ? (document.getElementById("regPlan")?.value || "standard") : null;
+    const role = normalizeRole(document.getElementById("regRole")?.value || "CLIENT");
+    const isEmployee = role === "EMPLOYEE";
+    const planRaw = (document.getElementById("regPlan")?.value || "STANDARD").toUpperCase();
+    const planType = role === "ADMIN" || planRaw === "VIP" ? "VIP" : "STANDARD";
     const zone = document.getElementById("regZone")?.value.trim() || "Yaounde 6";
 
     if (!fullName || !phone || pin.length < 4) {
@@ -154,75 +155,46 @@ if (registerForm) {
     }
 
     try {
-      const approvalStatus = isEmployee ? "PENDING_ADMIN_APPROVAL" : "ACTIVE";
       const payload = {
         full_name: fullName,
-        name: fullName,
         phone,
         pin,
         role,
+        plan_type: planType,
+        zone_name: zone,
         status: isEmployee ? "EN_ATTENTE" : "ACTIF",
-        approval_status: approvalStatus,
-        is_approved: !isEmployee,
-        subscription_type: plan,
-        plan,
-        zone,
-        quartier: zone,
+        approval_status: isEmployee ? "PENDING_ADMIN_APPROVAL" : "APPROVED",
+        is_approved: !isEmployee
       };
 
-      const regResponse = await apiFetch("/api/auth/register", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
+      const regResponse = await ApiService.register(payload);
+      let rawUser = regResponse?.user || regResponse;
 
-      let sessionData = null;
-      if (regResponse && regResponse.user) {
-        sessionData = {
-          token: regResponse.token || regResponse.access_token || "",
-          user: {
-            ...regResponse.user,
-            role: regResponse.user.role || role,
-            status: regResponse.user.status || (isEmployee ? "EN_ATTENTE" : "ACTIF"),
-            approval_status: regResponse.user.approval_status || approvalStatus,
-            is_approved: typeof regResponse.user.is_approved === "boolean" ? regResponse.user.is_approved : !isEmployee,
-          },
-        };
-      } else {
+      if (!rawUser || !rawUser.role) {
         try {
-          const loginData = await apiFetch("/api/auth/login", {
-            method: "POST",
-            body: JSON.stringify({ phone, pin }),
-          });
-          const loggedUser = loginData.user || loginData;
-          sessionData = {
-            token: loginData.token || loginData.access_token || "",
-            user: {
-              ...loggedUser,
-              role: loggedUser.role || role,
-              status: loggedUser.status || (isEmployee ? "EN_ATTENTE" : "ACTIF"),
-              approval_status: loggedUser.approval_status || approvalStatus,
-              is_approved: typeof loggedUser.is_approved === "boolean" ? loggedUser.is_approved : !isEmployee,
-            },
-          };
+          const loginData = await ApiService.login(phone, pin);
+          rawUser = loginData?.user || loginData;
         } catch (_) {
-          sessionData = {
-            token: "",
-            user: {
-              full_name: fullName,
-              phone,
-              role,
-              status: isEmployee ? "EN_ATTENTE" : "ACTIF",
-              approval_status: approvalStatus,
-              is_approved: !isEmployee,
-              plan,
-              zone,
-            },
-          };
+          rawUser = payload;
         }
       }
 
-      setSession(sessionData);
-      redirectByRole(sessionData.user);
+      const sessionUser = {
+        ...rawUser,
+        id: rawUser?.id ?? Date.now(),
+        full_name: rawUser?.full_name || fullName,
+        phone: rawUser?.phone || phone,
+        role,
+        plan_type: rawUser?.plan_type || planType,
+        weekly_quota_kg: rawUser?.weekly_quota_kg ?? (role === "ADMIN" ? 999 : planType === "VIP" ? 100 : 25),
+        zone_name: rawUser?.zone_name || rawUser?.zone || zone,
+        status: rawUser?.status || (isEmployee ? "EN_ATTENTE" : "ACTIF"),
+        approval_status: rawUser?.approval_status || (isEmployee ? "PENDING_ADMIN_APPROVAL" : "APPROVED"),
+        is_approved: typeof rawUser?.is_approved === "boolean" ? rawUser.is_approved : !isEmployee
+      };
+
+      saveSession(sessionUser);
+      redirectByRole(sessionUser);
     } catch (err) {
       showAuthMessage(messageBox, err?.message || "Impossible de creer le compte.", true);
     }

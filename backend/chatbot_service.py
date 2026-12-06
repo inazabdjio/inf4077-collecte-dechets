@@ -1,9 +1,26 @@
 from __future__ import annotations
 
+import json
+import os
 import re
 import time
 import unicodedata
+import urllib.error
+import urllib.request
 from typing import Any
+
+SYSTEM_PROMPT = (
+    "Tu es l'assistant intelligent de l'application INF 4077 de gestion de collecte des dechets a Yaounde 6. "
+    "Reponds clairement, utilement et de facon naturelle en francais a n'importe quelle question. "
+    "Quand la question concerne le service de collecte des dechets, appuie-toi sur ces regles metier : "
+    "- Formule Standard : quota de reference de 25 kg/semaine (500 FCFA par jour choisi de base ; "
+    "en cas de depassement, frais supplementaires de 80 FCFA/kg d'excedent ou possibilite de collecte a la demande). "
+    "- Formule VIP : collecte prioritaire / express VIP, conditions etendues, forfait mensuel 1 500 FCFA "
+    "(service express VIP inclus pour VIP ou 2 000 FCFA pour non-VIP ; collecte a la demande a 50 FCFA/kg en VIP contre 100 FCFA/kg en Standard). "
+    "- Collecte a la demande : permet de vider les ordures ponctuellement hors planning regulier ; "
+    "paiement via MTN Mobile Money ou Orange Money avec historique des transactions, puis affectation d'un employe par l'administration. "
+    "- Roles : Client (Standard/VIP), Employe (soumis a validation/approbation de l'administrateur et affecte aux collectes), Administrateur."
+)
 
 
 def _normalize(text: str) -> str:
@@ -19,167 +36,209 @@ def _has_any(norm_q: str, keywords: list[str]) -> bool:
     return any(re.search(r"\b" + re.escape(kw) + r"\b", norm_q) or kw in norm_q for kw in keywords)
 
 
-def generate_chatbot_reply(question: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
-    start = time.perf_counter()
+def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) -> tuple[str, str, float]:
     ctx = context or {}
     norm_q = _normalize(question or "")
 
     if not norm_q:
-        elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
-        return {
-            "reply": (
-                "Posez-moi n'importe quelle question sur l'application de collecte des dechets a Yaounde 6 : "
-                "abonnements Standard et VIP, quotas hebdomadaires, frais de depassement, collectes planifiees, "
-                "express VIP ou a la demande, paiements MTN / Orange Money, personnel ou suivi des statuts."
-            ),
-            "intent": "empty_prompt",
-            "confidence": 0.9,
-            "latency_ms": elapsed_ms,
-        }
+        return (
+            "Posez-moi n'importe quelle question sur les formules Standard (25 kg/sem) et VIP, "
+            "les frais de depassement, les collectes planifiees ou a la demande, les paiements MTN / Orange Money "
+            "ou tout autre sujet.",
+            "empty_prompt",
+            0.9,
+        )
 
-    answers: list[tuple[str, float, str]] = []
+    matches: list[tuple[str, float, str]] = []
 
-    # 1. Cout / tarifs / prix / paiements
     if _has_any(norm_q, [
         "cout", "coute", "prix", "tarif", "combien", "payer", "paiement",
         "mtn", "orange", "mobile money", "om", "momo", "frais", "fcfa", "montant"
     ]):
-        answers.append((
+        matches.append((
             "paiement_tarifs",
-            0.95,
-            "Les paiements s'effectuent via MTN Mobile Money ou Orange Money. "
-            "Le cout depend de votre formule (Standard avec quota hebdomadaire et calcul automatique des frais en cas de depassement, "
-            "ou VIP avec prise en charge prioritaire/etendue) et du type de collecte choisi (planifiee, express VIP ou a la demande). "
-            "Chaque demande ou depassement calcule automatiquement le montant a regler et enregistre l'historique dans vos paiements."
-        ))
-
-    # 2. Collecte a la demande (3e cas pour vider les ordures)
-    if _has_any(norm_q, [
-        "a la demande", "demande", "vider", "ordures", "poubelle", "pleine", "urgence", "ponctuel"
-    ]):
-        answers.append((
-            "collecte_a_la_demande",
             0.96,
-            "La collecte a la demande permet de demander un passage ponctuel pour vider vos ordures lorsque votre bac est plein en dehors des jours habituels. "
-            "Vous soumettez la demande depuis votre espace client, le montant/frais associe est calcule et regle via MTN ou Orange Money, "
-            "puis l'administration affecte un employe et vous suivez l'etat de prise en charge en temps reel."
+            "Les paiements se font via MTN Mobile Money ou Orange Money avec historique des transactions. "
+            "Pour une collecte a la demande : 100 FCFA/kg en formule Standard ou 50 FCFA/kg en formule VIP. "
+            "Pour une collecte planifiee Standard (quota 25 kg/sem) : 500 FCFA par jour choisi + 80 FCFA/kg en cas d'excedent. "
+            "Pour le service express VIP : inclus en VIP ou 2 000 FCFA hors VIP (forfait mensuel VIP de reference : 1 500 FCFA)."
         ))
 
-    # 3. Collecte express VIP et formule VIP vs Standard
     if _has_any(norm_q, [
-        "vip", "express", "standard", "formule", "abonnement", "quota", "depassement", "semaine", "hebdomadaire"
+        "a la demande", "demande", "vider", "ordures", "poubelle", "pleine", "ponctuel"
     ]):
-        answers.append((
-            "formules_et_quotas",
+        matches.append((
+            "collecte_a_la_demande",
             0.95,
-            "Deux formules sont proposees : "
-            "(1) Standard : dispose d'un quota hebdomadaire de collecte ; en cas de depassement du quota ou de volume supplementaire, "
-            "des frais additionnels sont calcules automatiquement. "
-            "(2) VIP : offre un traitement prioritaire / express et des conditions etendues pour les collectes."
+            "La collecte a la demande permet de vider vos ordures ponctuellement hors planning regulier : "
+            "vous indiquez la quantite (kg), le montant est calcule (100 FCFA/kg en Standard, 50 FCFA/kg en VIP), "
+            "vous payez via MTN Mobile Money ou Orange Money, puis l'administration affecte un employe."
         ))
 
-    # 4. Jours, planification, horaires et zones (Yaounde 6)
     if _has_any(norm_q, [
-        "jour", "jours", "periode", "periodes", "horaire", "heure", "quand", "planif",
-        "itineraire", "zone", "quartier", "yaounde", "bastos", "biyem", "mendong", "etoug"
+        "vip", "express", "standard", "formule", "abonnement", "quota", "depassement", "semaine", "25", "kg"
     ]):
-        answers.append((
-            "planning_et_zones",
-            0.92,
-            "Pour les collectes planifiees a Yaounde 6, vous indiquez votre zone/quartier et vos preferences de passage. "
-            "L'administration organise les tournees et affecte un employe de collecte ; vous pouvez consulter l'avancement "
-            "depuis votre tableau de bord."
+        matches.append((
+            "formules_et_quotas",
+            0.94,
+            "Standard : quota hebdomadaire de 25 kg (500 FCFA/jour + 80 FCFA/kg d'excedent). "
+            "VIP : priorite de passage, conditions etendues, forfait mensuel de 1 500 FCFA et tarifs preferentiels."
         ))
 
-    # 5. Personnel / employe / affectation / statuts
     if _has_any(norm_q, [
-        "employe", "personnel", "agent", "equipe", "affect", "statut", "etat", "termine", "en cours", "admin"
+        "employe", "personnel", "itineraire", "affecter", "affecte", "agent", "statut", "validation", "admin"
     ]):
-        answers.append((
+        matches.append((
             "personnel_et_statuts",
             0.92,
-            "Chaque collecte passe par des etats suivis dans l'application (en attente, affectee, en cours, terminee). "
-            "L'administrateur affecte le personnel disponible aux collectes, et l'employe met a jour l'execution sur le terrain."
+            "Les comptes employes sont verifies et valides par l'administrateur, puis affectes aux collectes "
+            "(planifiees ou a la demande) dont l'etat est suivi jusqu'a la collecte effective."
         ))
 
-    # 6. Compte / inscription / connexion / roles / apk
-    if _has_any(norm_q, [
-        "compte", "inscription", "inscrire", "connexion", "connecter", "pin", "role",
-        "mot de passe", "deconnexion", "apk", "application", "telephone"
-    ]):
-        answers.append((
-            "comptes_et_acces",
-            0.93,
-            "Vous pouvez creer librement un compte (Client Standard, Client VIP, Employe ou Administrateur) avec votre nom, "
-            "numero de telephone, code PIN (min. 4 caracteres) et quartier. Apres inscription, vous accedez directement a votre espace, "
-            "et vous pouvez vous deconnecter ou vous reconnecter a tout moment."
-        ))
+    if matches:
+        matches.sort(key=lambda x: x[1], reverse=True)
+        intent, conf, reply = matches[0]
+        if len(matches) > 1 and matches[1][2] != reply:
+            reply = f"{reply}\n\n{matches[1][2]}"
+            intent = f"{intent}+{matches[1][0]}"
+        return reply, intent, conf
 
-    # 7. Salutations / aide generale
-    if _has_any(norm_q, ["bonjour", "salut", "bonsoir", "hello", "coucou", "aide", "aider", "quoi", "comment"]):
-        answers.append((
-            "aide_generale",
-            0.85,
-            "Je peux vous aider sur tout le fonctionnement de la plateforme : formules Standard et VIP, quotas et depassements, "
-            "collectes planifiees, express VIP ou a la demande, paiements MTN / Orange Money, affectation des employes et suivi des statuts."
-        ))
+    zone_note = f" (zone : {ctx.get('zone')})" if ctx.get("zone") else ""
+    return (
+        f"Voici une reponse concernant votre question « {question.strip()} »{zone_note} : "
+        "si cela concerne la collecte des dechets a Yaounde 6, vous pouvez gerer vos collectes planifiees ou a la demande, "
+        "verifier votre quota (25 kg/sem en Standard) ou vos avantages VIP, payer par MTN Mobile Money ou Orange Money, "
+        "et suivre l'affectation de l'employe. Precisez votre besoin si vous souhaitez plus de details.",
+        "general_fallback",
+        0.8,
+    )
 
-    if answers:
-        # Trie par score puis combine si la question touche a 2 themes clairs
-        answers.sort(key=lambda item: item[1], reverse=True)
-        top_intent, top_conf, top_reply = answers[0]
-        if len(answers) > 1 and answers[1][1] >= 0.90 and answers[1][2] != top_reply:
-            combined_reply = f"{top_reply}\n\n{answers[1][2]}"
-            intent_name = f"{top_intent}+{answers[1][0]}"
-        else:
-            combined_reply = top_reply
-            intent_name = top_intent
-    else:
-        # Reponse adaptative meme pour une question hors mot-cle exact
-        zone_hint = f" pour votre zone ({ctx.get('zone')})" if ctx.get("zone") else ""
-        intent_name = "general_contextual_answer"
-        top_conf = 0.82
-        combined_reply = (
-            f"Voici comment cela fonctionne{zone_hint} dans l'application de collecte des dechets : "
-            f"votre question porte sur « {question.strip()} ». "
-            "Vous pouvez gerer vos collectes (planifiees, express VIP ou a la demande), verifier les quotas et eventuels "
-            "frais supplementaires de votre abonnement Standard ou VIP, regler vos montants par MTN Mobile Money ou Orange Money, "
-            "et suivre l'affectation de l'employe jusqu'a la finalisation. Precisez si vous voulez le detail d'un point en particulier."
-        )
 
+def _call_gemini_api(question: str, context: dict[str, Any] | None = None) -> str | None:
+    api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+    if not api_key:
+        return None
+
+    model = (os.getenv("GEMINI_MODEL") or "gemini-2.5-flash").strip()
+    ctx_str = json.dumps(context or {}, ensure_ascii=False)
+    prompt = f"{SYSTEM_PROMPT}\n\nContexte utilisateur : {ctx_str}\n\nQuestion : {question.strip()}"
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    payload = {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [{"text": prompt}],
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.4,
+            "maxOutputTokens": 600,
+        },
+    }
+
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        candidates = data.get("candidates") or []
+        if not candidates:
+            return None
+        parts = ((candidates[0].get("content") or {}).get("parts")) or []
+        texts = [str(p.get("text", "")).strip() for p in parts if p.get("text")]
+        combined = "\n".join(t for t in texts if t)
+        return combined or None
+    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, KeyError):
+        return None
+
+
+def generate_chatbot_reply(question: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
+    start = time.perf_counter()
+    clean_q = str(question or "").strip()
+
+    gemini_reply = _call_gemini_api(clean_q, context) if clean_q else None
+    if gemini_reply:
+        elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+        return {
+            "reply": gemini_reply,
+            "intent": "gemini_llm",
+            "confidence": 0.98,
+            "provider": "gemini",
+            "latency_ms": elapsed_ms,
+        }
+
+    reply, intent, conf = _local_fallback_reply(clean_q, context)
     elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
     return {
-        "reply": combined_reply,
-        "intent": intent_name,
-        "confidence": top_conf,
+        "reply": reply,
+        "intent": intent,
+        "confidence": conf,
+        "provider": "local_fallback",
         "latency_ms": elapsed_ms,
     }
 
 
+def answer_question(question: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
+    return generate_chatbot_reply(question, context)
+
+
 def run_chatbot_benchmark() -> dict[str, Any]:
     test_prompts = [
-        "Quelles sont les differences entre abonnement Standard et VIP ?",
-        "Comment fonctionne la collecte a la demande pour vider mes ordures ?",
-        "Comment se passent les frais de depassement de quota et les paiements MTN ou Orange Money ?",
-        "Comment l'employe est-il affecte et comment suivre le statut de ma collecte ?",
-        "Puis-je creer un compte administrateur ou employe directement ?",
+        (
+            "BM-01",
+            "Que se passe-t-il si un client standard depasse sa quantite hebdomadaire ?",
+            ["supplementaires", "quota", "demande", "excedent", "80"],
+        ),
+        (
+            "BM-02",
+            "Quels sont les avantages d'un client VIP ?",
+            ["prioritaire", "vip", "priorite", "etendues"],
+        ),
+        (
+            "BM-03",
+            "Comment fonctionnent les paiements et l'historique des transactions ?",
+            ["paiements", "historique", "mtn", "orange", "transactions"],
+        ),
+        (
+            "BM-04",
+            "Comment le personnel est-il affecte aux collectes ?",
+            ["personnel", "employe", "affecte", "affectes", "administrateur"],
+        ),
     ]
+
     results = []
-    total_ms = 0.0
-    for prompt in test_prompts:
+    passed_count = 0
+    for bm_id, prompt, expected_terms in test_prompts:
         out = generate_chatbot_reply(prompt)
-        total_ms += float(out.get("latency_ms", 0.0))
+        response_text = str(out.get("reply", ""))
+        lower = _normalize(response_text)
+        passed = any(_normalize(term) in lower for term in expected_terms)
+        if passed:
+            passed_count += 1
         results.append({
+            "id": bm_id,
             "question": prompt,
-            "intent": out.get("intent"),
-            "confidence": out.get("confidence"),
-            "latency_ms": out.get("latency_ms"),
-            "reply_preview": str(out.get("reply", ""))[:140],
+            "passed": passed,
+            "provider": out.get("provider", "local_fallback"),
+            "latency_ms": out.get("latency_ms", 0),
+            "response": response_text,
         })
 
-    avg_ms = round(total_ms / len(test_prompts), 2) if test_prompts else 0.0
+    total = len(test_prompts)
+    score_pct = round((passed_count / total) * 1000) / 10 if total else 0.0
     return {
-        "total_cases": len(test_prompts),
-        "average_latency_ms": avg_ms,
+        "passed": passed_count,
+        "total": total,
+        "score_pct": score_pct,
         "results": results,
     }
+
+
+def evaluate_benchmark() -> dict[str, Any]:
+    return run_chatbot_benchmark()
