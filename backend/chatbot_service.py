@@ -114,10 +114,10 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
     )
 
 
-def _call_gemini_api(question: str, context: dict[str, Any] | None = None) -> str | None:
+def _call_gemini_api(question: str, context: dict[str, Any] | None = None) -> tuple[str | None, str | None]:
     api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
     if not api_key:
-        return None
+        return None, "GEMINI_API_KEY_MISSING"
 
     model = (os.getenv("GEMINI_MODEL") or "gemini-2.5-flash").strip()
     ctx_str = json.dumps(context or {}, ensure_ascii=False)
@@ -145,24 +145,37 @@ def _call_gemini_api(question: str, context: dict[str, Any] | None = None) -> st
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=20) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         candidates = data.get("candidates") or []
         if not candidates:
-            return None
+            return None, "GEMINI_EMPTY_CANDIDATES"
         parts = ((candidates[0].get("content") or {}).get("parts")) or []
         texts = [str(p.get("text", "")).strip() for p in parts if p.get("text")]
         combined = "\n".join(t for t in texts if t)
-        return combined or None
-    except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, ValueError, KeyError):
-        return None
+        if not combined:
+            return None, "GEMINI_EMPTY_TEXT"
+        return combined, None
+    except urllib.error.HTTPError as exc:
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", errors="replace")[:200]
+        except Exception:
+            body = ""
+        err_msg = f"HTTP_{exc.code}: {body}"
+        print(f"[chatbot_service] Gemini HTTPError: {err_msg}")
+        return None, err_msg
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError) as exc:
+        err_msg = f"{type(exc).__name__}: {exc}"
+        print(f"[chatbot_service] Gemini error: {err_msg}")
+        return None, err_msg
 
 
 def generate_chatbot_reply(question: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
     start = time.perf_counter()
     clean_q = str(question or "").strip()
 
-    gemini_reply = _call_gemini_api(clean_q, context) if clean_q else None
+    gemini_reply, gemini_err = _call_gemini_api(clean_q, context) if clean_q else (None, None)
     if gemini_reply:
         elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
         return {
@@ -180,6 +193,7 @@ def generate_chatbot_reply(question: str, context: dict[str, Any] | None = None)
         "intent": intent,
         "confidence": conf,
         "provider": "local_fallback",
+        "gemini_error": gemini_err,
         "latency_ms": elapsed_ms,
     }
 
