@@ -76,16 +76,29 @@ function setLocalStore(db) {
   localStorage.setItem(FALLBACK_DB_KEY, JSON.stringify(db));
 }
 
-async function requestApi(path, options = {}) {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json" },
-    ...options
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || `Erreur serveur (${res.status})`);
+async function requestApi(path, options = {}, timeoutMs = 12000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch(`${API_BASE_URL}${path}`, {
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      ...options
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Erreur serveur (${res.status})`);
+    }
+    return res.json();
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error("Failed to fetch: delai d'attente serveur depasse");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
-  return res.json();
 }
 
 export const ApiService = {
