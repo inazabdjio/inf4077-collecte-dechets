@@ -7,7 +7,7 @@ const LOCAL_FAQ = [
       "supplement", "supplementaires", "25", "kg", "kilo", "kilos", "80"
     ],
     answer:
-      "Les clients standards beneficient d'une quantite hebdomadaire autorisee (25 kg par defaut, 500 FCFA/jour). En cas de depassement, des frais supplementaires (80 FCFA/kg d'excedent) s'appliquent ou vous pouvez demander une collecte a la demande."
+      "Formule Standard : quota de reference de 25 kg/semaine, 500 FCFA par jour choisi, et 80 FCFA/kg en cas de depassement (ou option de collecte a la demande)."
   },
   {
     keywords: [
@@ -15,7 +15,7 @@ const LOCAL_FAQ = [
       "priorite", "etendu", "express", "rapide", "1500", "2000"
     ],
     answer:
-      "L'abonnement VIP offre une collecte prioritaire, des conditions etendues et une prise en charge rapide (forfait mensuel 1 500 FCFA, service express VIP inclus en VIP ou 2 000 FCFA hors VIP)."
+      "Formule VIP : collecte prioritaire / express VIP, conditions etendues et forfait mensuel de 1 500 FCFA (service express VIP inclus en VIP ou 2 000 FCFA hors VIP)."
   },
   {
     keywords: [
@@ -23,15 +23,15 @@ const LOCAL_FAQ = [
       "jours", "periode", "periodes", "vider", "ordures", "poubelle", "zone", "quartier"
     ],
     answer:
-      "Vous choisissez vos jours et periodes de collecte selon votre zone ou demandez une collecte a la demande pour vider vos ordures ; l'administration affecte ensuite un employe."
+      "Vous pouvez choisir une collecte a la demande (hors planning regulier) ou une collecte planifiee, indiquer la quantite estimee (kg), payer via MTN Mobile Money ou Orange Money et suivre l'affectation d'un employe."
   },
   {
     keywords: [
       "paiement", "paiements", "payer", "momo", "mtn", "orange",
-      "recu", "historique", "transactions", "cout", "coute", "prix", "tarif", "combien", "fcfa", "100", "50"
+      "historique", "transactions", "cout", "coute", "prix", "tarif", "combien", "fcfa", "100", "50"
     ],
     answer:
-      "Les paiements s'effectuent via MTN Mobile Money ou Orange Money avec historique des transactions. Collecte a la demande : 100 FCFA/kg (Standard) ou 50 FCFA/kg (VIP)."
+      "Paiements via MTN Mobile Money ou Orange Money avec historique des transactions dans l'application. Collecte a la demande : 100 FCFA/kg (Standard) ou 50 FCFA/kg (VIP)."
   },
   {
     keywords: [
@@ -39,7 +39,7 @@ const LOCAL_FAQ = [
       "agent", "statut", "etat", "termine", "en cours", "validation", "admin"
     ],
     answer:
-      "Le personnel de collecte est verifie par l'administrateur puis affecte aux collectes pour realiser l'operation et mettre a jour le statut."
+      "Les comptes employes sont soumis a la validation de l'administrateur, puis affectes aux collectes avec suivi du statut."
   }
 ];
 
@@ -66,21 +66,29 @@ const LOCAL_BENCHMARK = [
   }
 ];
 
+function sanitizeDisplayText(text) {
+  return String(text || "")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/\*(.*?)\*/g, "$1")
+    .replace(/[*]/g, "")
+    .trim();
+}
+
 function extractReplyText(remote) {
   if (!remote) return "";
-  if (typeof remote === "string") return remote.trim();
+  if (typeof remote === "string") return sanitizeDisplayText(remote);
 
   if (typeof remote.reply === "string") {
-    return remote.reply.trim();
+    return sanitizeDisplayText(remote.reply);
   }
   if (remote.reply && typeof remote.reply === "object" && typeof remote.reply.reply === "string") {
-    return remote.reply.reply.trim();
+    return sanitizeDisplayText(remote.reply.reply);
   }
   if (typeof remote.answer === "string") {
-    return remote.answer.trim();
+    return sanitizeDisplayText(remote.answer);
   }
   if (typeof remote.message === "string") {
-    return remote.message.trim();
+    return sanitizeDisplayText(remote.message);
   }
   return "";
 }
@@ -89,7 +97,7 @@ export function localChatbotAnswer(question) {
   const raw = String(question || "").trim();
   const q = raw.toLowerCase();
   if (!q) {
-    return "Veuillez poser une question sur les formules Standard/VIP, quotas, collectes, paiements ou tout autre sujet.";
+    return "Posez une question sur les regles reelles de l'application (formules Standard/VIP, collectes, paiements, roles).";
   }
 
   const matches = [];
@@ -105,12 +113,13 @@ export function localChatbotAnswer(question) {
 
   matches.sort((a, b) => b.score - a.score);
   if (matches.length > 0) {
-    return matches[0].answer;
+    return sanitizeDisplayText(matches[0].answer);
   }
 
   return (
-    `Concernant « ${raw} » : je peux vous renseigner sur les formules Standard (25 kg/sem) et VIP, ` +
-    "les collectes planifiees ou a la demande, les paiements MTN Mobile Money / Orange Money et l'affectation du personnel."
+    "Je ne peux repondre qu'a partir des informations reelles de l'application INF 4077 : " +
+    "formules Standard (25 kg/sem) et VIP, collectes planifiees ou a la demande, " +
+    "paiements MTN Mobile Money / Orange Money et historique des transactions, validation des employes et affectation aux collectes."
   );
 }
 
@@ -190,14 +199,15 @@ export function mountChatbotWidget({
   const appendMessage = (sender, text) => {
     const bubble = document.createElement("div");
     bubble.className = `msg-bubble ${sender}`;
-    bubble.textContent = typeof text === "string" ? text : extractReplyText(text) || String(text ?? "");
+    const rawText = typeof text === "string" ? text : extractReplyText(text) || String(text ?? "");
+    bubble.textContent = sanitizeDisplayText(rawText);
     logEl.appendChild(bubble);
     logEl.scrollTop = logEl.scrollHeight;
   };
 
   appendMessage(
     "bot",
-    "Bonjour ! Posez-moi n'importe quelle question sur les formules Standard/VIP, quotas, collectes, paiements ou tout autre sujet."
+    "Bonjour ! Posez une question sur ce qui existe reellement dans l'application (formules Standard/VIP, collectes, paiements, roles)."
   );
 
   formEl.addEventListener("submit", async (e) => {

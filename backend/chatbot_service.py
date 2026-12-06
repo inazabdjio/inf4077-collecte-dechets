@@ -10,16 +10,23 @@ import urllib.request
 from typing import Any
 
 SYSTEM_PROMPT = (
-    "Tu es l'assistant intelligent de l'application INF 4077 de gestion de collecte des dechets a Yaounde 6. "
-    "Reponds clairement, utilement et de facon naturelle en francais a n'importe quelle question. "
-    "Quand la question concerne le service de collecte des dechets, appuie-toi sur ces regles metier : "
-    "- Formule Standard : quota de reference de 25 kg/semaine (500 FCFA par jour choisi de base ; "
-    "en cas de depassement, frais supplementaires de 80 FCFA/kg d'excedent ou possibilite de collecte a la demande). "
-    "- Formule VIP : collecte prioritaire / express VIP, conditions etendues, forfait mensuel 1 500 FCFA "
-    "(service express VIP inclus pour VIP ou 2 000 FCFA pour non-VIP ; collecte a la demande a 50 FCFA/kg en VIP contre 100 FCFA/kg en Standard). "
-    "- Collecte a la demande : permet de vider les ordures ponctuellement hors planning regulier ; "
-    "paiement via MTN Mobile Money ou Orange Money avec historique des transactions, puis affectation d'un employe par l'administration. "
-    "- Roles : Client (Standard/VIP), Employe (soumis a validation/approbation de l'administrateur et affecte aux collectes), Administrateur."
+    "Tu es l'assistant officiel de l'application INF 4077 de gestion de collecte des dechets a Yaounde 6. "
+    "REGLE ABSOLUE : Tu dois dire UNIQUEMENT ce qui existe reellement dans l'application et dans les regles ci-dessous, "
+    "sans jamais inventer, extrapoler ou promettre des fonctions inexistantes (par exemple, n'invente pas de 'recu' "
+    "s'il n'est pas mentionne, ni de delais non specifies). Si une information ne figure pas dans les regles ou le contexte "
+    "fourni, dis-le clairement et honnetement au lieu de deviner. Reponds en francais clair, direct et concis, "
+    "en texte brut sans asterisques (** ou *).\n\n"
+    "FAITS REELS DE L'APPLICATION :\n"
+    "- Localisation / contexte : application de gestion de collecte des dechets a Yaounde 6.\n"
+    "- Roles : Client (Standard ou VIP), Employe (compte soumis a validation par l'administrateur et affecte aux collectes), Administrateur.\n"
+    "- Formule Standard : quota de reference de 25 kg/semaine ; 500 FCFA par jour choisi de base ; "
+    "en cas de depassement, frais supplementaires de 80 FCFA/kg d'excedent ou possibilite de demander une collecte a la demande.\n"
+    "- Formule VIP : collecte prioritaire / express VIP, conditions etendues, forfait mensuel de 1 500 FCFA "
+    "(service express VIP inclus en VIP ou 2 000 FCFA pour non-VIP ; collecte a la demande a 50 FCFA/kg en VIP contre 100 FCFA/kg en Standard).\n"
+    "- Collecte planifiee et collecte a la demande : choix du type de service (collecte planifiee ou collecte a la demande), "
+    "periode/creneau, jours souhaites (pour les collectes planifiees) et quantite estimee (kg) ; "
+    "l'administrateur affecte un employe aux collectes et l'etat/statut de la collecte est suivi.\n"
+    "- Paiements : paiement via MTN Mobile Money ou Orange Money avec historique des transactions dans l'application."
 )
 
 
@@ -36,15 +43,21 @@ def _has_any(norm_q: str, keywords: list[str]) -> bool:
     return any(re.search(r"\b" + re.escape(kw) + r"\b", norm_q) or kw in norm_q for kw in keywords)
 
 
+def _clean_plain_text(text: str) -> str:
+    cleaned = re.sub(r"\*\*(.*?)\*\*", r"\1", text)
+    cleaned = re.sub(r"\*(.*?)\*", r"\1", cleaned)
+    cleaned = cleaned.replace("**", "").replace("*", "")
+    return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+
+
 def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) -> tuple[str, str, float]:
     ctx = context or {}
     norm_q = _normalize(question or "")
 
     if not norm_q:
         return (
-            "Posez-moi n'importe quelle question sur les formules Standard (25 kg/sem) et VIP, "
-            "les frais de depassement, les collectes planifiees ou a la demande, les paiements MTN / Orange Money "
-            "ou tout autre sujet.",
+            "Posez une question sur les regles reelles de l'application : formules Standard (25 kg/sem) et VIP, "
+            "collecte planifiee ou a la demande, tarifs et paiements MTN Mobile Money / Orange Money, ou roles.",
             "empty_prompt",
             0.9,
         )
@@ -53,15 +66,15 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
 
     if _has_any(norm_q, [
         "cout", "coute", "prix", "tarif", "combien", "payer", "paiement",
-        "mtn", "orange", "mobile money", "om", "momo", "frais", "fcfa", "montant"
+        "mtn", "orange", "mobile money", "om", "momo", "frais", "fcfa", "montant", "historique"
     ]):
         matches.append((
             "paiement_tarifs",
             0.96,
-            "Les paiements se font via MTN Mobile Money ou Orange Money avec historique des transactions. "
-            "Pour une collecte a la demande : 100 FCFA/kg en formule Standard ou 50 FCFA/kg en formule VIP. "
-            "Pour une collecte planifiee Standard (quota 25 kg/sem) : 500 FCFA par jour choisi + 80 FCFA/kg en cas d'excedent. "
-            "Pour le service express VIP : inclus en VIP ou 2 000 FCFA hors VIP (forfait mensuel VIP de reference : 1 500 FCFA)."
+            "Paiements via MTN Mobile Money ou Orange Money avec historique des transactions dans l'application. "
+            "Collecte a la demande : 100 FCFA/kg en Standard ou 50 FCFA/kg en VIP. "
+            "Collecte planifiee Standard (quota 25 kg/sem) : 500 FCFA par jour choisi + 80 FCFA/kg d'excedent. "
+            "VIP : forfait mensuel de 1 500 FCFA (service express VIP inclus en VIP, ou 2 000 FCFA hors VIP)."
         ))
 
     if _has_any(norm_q, [
@@ -70,9 +83,9 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
         matches.append((
             "collecte_a_la_demande",
             0.95,
-            "La collecte a la demande permet de vider vos ordures ponctuellement hors planning regulier : "
-            "vous indiquez la quantite (kg), le montant est calcule (100 FCFA/kg en Standard, 50 FCFA/kg en VIP), "
-            "vous payez via MTN Mobile Money ou Orange Money, puis l'administration affecte un employe."
+            "Dans l'application, vous pouvez choisir une collecte a la demande (hors planning regulier), "
+            "indiquer la quantite estimee (kg), payer via MTN Mobile Money ou Orange Money (avec historique des transactions) "
+            "et suivre l'affectation d'un employe par l'administration ainsi que le statut de la collecte."
         ))
 
     if _has_any(norm_q, [
@@ -81,8 +94,9 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
         matches.append((
             "formules_et_quotas",
             0.94,
-            "Standard : quota hebdomadaire de 25 kg (500 FCFA/jour + 80 FCFA/kg d'excedent). "
-            "VIP : priorite de passage, conditions etendues, forfait mensuel de 1 500 FCFA et tarifs preferentiels."
+            "Formule Standard : quota de reference de 25 kg/semaine, 500 FCFA par jour choisi, "
+            "et 80 FCFA/kg en cas de depassement (ou option de collecte a la demande). "
+            "Formule VIP : collecte prioritaire / express VIP, conditions etendues et forfait mensuel de 1 500 FCFA."
         ))
 
     if _has_any(norm_q, [
@@ -91,8 +105,8 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
         matches.append((
             "personnel_et_statuts",
             0.92,
-            "Les comptes employes sont verifies et valides par l'administrateur, puis affectes aux collectes "
-            "(planifiees ou a la demande) dont l'etat est suivi jusqu'a la collecte effective."
+            "Les comptes employes sont soumis a la validation de l'administrateur. "
+            "L'administrateur affecte ensuite les employes aux collectes et l'etat de la collecte est suivi dans l'application."
         ))
 
     if matches:
@@ -101,16 +115,15 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
         if len(matches) > 1 and matches[1][2] != reply:
             reply = f"{reply}\n\n{matches[1][2]}"
             intent = f"{intent}+{matches[1][0]}"
-        return reply, intent, conf
+        return _clean_plain_text(reply), intent, conf
 
     zone_note = f" (zone : {ctx.get('zone')})" if ctx.get("zone") else ""
     return (
-        f"Voici une reponse concernant votre question « {question.strip()} »{zone_note} : "
-        "si cela concerne la collecte des dechets a Yaounde 6, vous pouvez gerer vos collectes planifiees ou a la demande, "
-        "verifier votre quota (25 kg/sem en Standard) ou vos avantages VIP, payer par MTN Mobile Money ou Orange Money, "
-        "et suivre l'affectation de l'employe. Precisez votre besoin si vous souhaitez plus de details.",
-        "general_fallback",
-        0.8,
+        f"Je ne peux repondre qu'a partir des informations reelles de l'application INF 4077{zone_note} : "
+        "formules Standard (25 kg/sem) et VIP, collectes planifiees ou a la demande, "
+        "paiements MTN Mobile Money / Orange Money et historique des transactions, validation des employes et affectation aux collectes.",
+        "out_of_scope_honest",
+        0.85,
     )
 
 
@@ -132,8 +145,8 @@ def _call_gemini_api(question: str, context: dict[str, Any] | None = None) -> tu
             }
         ],
         "generationConfig": {
-            "temperature": 0.4,
-            "maxOutputTokens": 600,
+            "temperature": 0.1,
+            "maxOutputTokens": 450,
         },
     }
 
@@ -152,7 +165,7 @@ def _call_gemini_api(question: str, context: dict[str, Any] | None = None) -> tu
             return None, "GEMINI_EMPTY_CANDIDATES"
         parts = ((candidates[0].get("content") or {}).get("parts")) or []
         texts = [str(p.get("text", "")).strip() for p in parts if p.get("text")]
-        combined = "\n".join(t for t in texts if t)
+        combined = _clean_plain_text("\n".join(t for t in texts if t))
         if not combined:
             return None, "GEMINI_EMPTY_TEXT"
         return combined, None
