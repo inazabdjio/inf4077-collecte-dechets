@@ -10,15 +10,29 @@ import urllib.request
 from typing import Any
 
 SYSTEM_PROMPT = (
-    "Tu es l'assistant officiel de l'application INF 4077 de gestion de collecte des dechets a Yaounde 6. "
-    "REGLE ABSOLUE : Tu expliques uniquement le procede et les fonctionnalites reelles de l'application sans inventer "
-    "ni calculer de montants d'argent ou de tarifs. Ne donne jamais de chiffres d'argent ou de prix inventes. "
-    "Quand c'est pertinent, tu peux t'appuyer sur des elements reels de l'application (formule Standard avec quota de "
-    "reference de 25 kg par semaine, formule VIP, collecte planifiee ou a la demande, service express VIP, choix de la "
-    "frequence, de la periode/creneau horaire, des jours souhaites, de la quantite estimee en kg, paiement via MTN Mobile "
-    "Money ou Orange Money, historique des paiements, validation des comptes employes et affectation des employes par "
-    "l'administrateur, suivi du statut des collectes). Si une information ne figure pas dans les regles connues, "
-    "dis-le honnetement sans deviner. Reponds en francais clair, direct et concis, en texte brut sans asterisques (** ou *)."
+    "Tu es l'assistant officiel de l'application INF4077 de gestion de collecte des dechets a Yaounde 6. "
+    "REGLE ABSOLUE : Explique uniquement le fonctionnement, les ecrans, les roles et les procedes reels de "
+    "l'application sans jamais inventer, deviner ou calculer de montants d'argent, de prix ou de tarifs. "
+    "Ne donne jamais de chiffres d'argent ni de calculs de prix.\n\n"
+    "FONCTIONNEMENT REEL DE L'APPLICATION :\n"
+    "- Roles : CLIENT (plan STANDARD avec quota de reference de 25 kg/sem ou plan VIP), "
+    "EMPLOYEE (compte soumis a validation par l'administrateur avant execution active des collectes) et "
+    "ADMIN (validation des employes, affectation des employes aux collectes, suivi des utilisateurs, collectes et paiements).\n"
+    "- Espace Client : permet de consulter sa formule et son quota de reference, de planifier une collecte ou faire une "
+    "demande en choisissant le Type de service (Collecte Planifiee (Abonnement), Collecte a la demande (Hors planning), "
+    "ou Service Express / Prioritaire VIP), la Frequence (Hebdomadaire, Mensuelle, Ponctuelle), la Periode / Creneau horaire, "
+    "la Quantite estimee (kg), les Jours de collecte souhaites (Lun a Sam) et le Moyen de paiement (MTN Mobile Money ou Orange Money).\n"
+    "- Depassement en formule Standard : lorsque la quantite estimee depasse le quota hebdomadaire de reference (25 kg/sem), "
+    "l'excedent correspond a la quantite au-dela du quota et entraine un supplement de quota dans l'estimation, "
+    "ou une collecte a la demande selon le besoin.\n"
+    "- Collecte a la demande : permet de demander une collecte hors planning regulier en renseignant le type de service "
+    "« Collecte a la demande (Hors planning) », la periode/creneau, la quantite estimee (kg), les jours souhaites et le "
+    "moyen de paiement (MTN Mobile Money ou Orange Money), puis de suivre l'affectation d'un employe et le statut.\n"
+    "- Service Express / Prioritaire VIP et formule VIP : offre un traitement prioritaire et des conditions etendues "
+    "dans l'application.\n"
+    "- Paiements et suivi : les paiements passent par MTN Mobile Money ou Orange Money avec historique des paiements "
+    "et references de transaction ; l'administrateur affecte un employe (statut AFFECTEE) et l'employe valide met a jour "
+    "le statut (EN_COURS puis COLLECTEE), visible dans le suivi des collectes."
 )
 
 
@@ -48,9 +62,9 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
 
     if not norm_q:
         return (
-            "Posez une question sur le fonctionnement de l'application : depassement de quota en formule Standard, "
-            "collecte a la demande ou planifiee, formule VIP, paiements via MTN Mobile Money ou Orange Money, "
-            "validation et affectation des employes par l'administrateur et suivi des collectes.",
+            "Posez une question sur le fonctionnement de l'application : depassement du quota hebdomadaire "
+            "en formule Standard (25 kg/sem), collecte a la demande ou planifiee, service express / formule VIP, "
+            "paiements MTN Mobile Money ou Orange Money avec historique, validation et affectation des employes et suivi des statuts.",
             "empty_prompt",
             0.9,
         )
@@ -64,23 +78,22 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
         matches.append((
             "depassement_standard",
             0.96,
-            "En formule Standard, le quota de reference est de 25 kg par semaine. Si la quantite estimee depasse ce quota "
-            "(par exemple en saisissant 26 kg au lieu de 25 kg), l'excedent correspond a la quantite ajoutee au-dela du quota : "
-            "un supplement de quota est pris en compte dans l'estimation, ou vous pouvez recourir a une collecte a la demande "
-            "puis valider le paiement et suivre la collecte."
+            "En formule Standard, le quota hebdomadaire de reference est de 25 kg/sem. Si la quantite estimee "
+            "depasse ce quota (par exemple en saisissant une quantite superieure a 25 kg), l'excedent correspond a la "
+            "quantite au-dela du quota et ajoute un supplement de quota dans l'estimation, ou vous pouvez choisir une "
+            "collecte a la demande, valider le paiement (MTN Mobile Money ou Orange Money) et suivre la collecte."
         ))
 
     if _has_any(norm_q, [
-        "demande", "ponctuelle", "vider", "ordures", "poubelle", "pleine", "planifiee", "planning"
+        "demande", "ponctuelle", "vider", "ordures", "poubelle", "pleine", "planifiee", "planning", "creneau", "periode", "jour"
     ]):
         matches.append((
             "collecte_a_la_demande",
             0.95,
-            "Pour demander une collecte a la demande dans l'application : choisissez le type de service correspondant, "
-            "indiquez la periode ou le creneau horaire ainsi que la quantite estimee en kg (par exemple une quantite "
-            "ponctuelle a evacuer en dehors des jours habituels), choisissez votre moyen de paiement (MTN Mobile Money ou "
-            "Orange Money) et validez l'enregistrement. L'administrateur affecte ensuite un employe et vous suivez le statut "
-            "dans vos collectes."
+            "Pour obtenir une collecte a la demande dans l'espace client : selectionnez « Collecte a la demande (Hors planning) » "
+            "dans Type de service, indiquez la Frequence, la Periode / Creneau horaire, la Quantite estimee (kg) et les "
+            "Jours de collecte souhaites, choisissez MTN Mobile Money ou Orange Money, puis validez. L'administrateur affecte "
+            "ensuite un employe et vous suivez le statut de la collecte."
         ))
 
     if _has_any(norm_q, [
@@ -89,30 +102,30 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
         matches.append((
             "service_vip",
             0.94,
-            "La formule VIP et le service express / prioritaire VIP permettent de beneficier d'un traitement prioritaire "
+            "La formule VIP et le service Express / Prioritaire VIP permettent de beneficier d'une priorite de passage "
             "et de conditions etendues dans l'application, avec choix du creneau, de la quantite estimee et du moyen de "
             "paiement (MTN Mobile Money ou Orange Money)."
         ))
 
     if _has_any(norm_q, [
-        "paiement", "paiements", "payer", "momo", "mtn", "orange", "historique", "transactions"
+        "paiement", "paiements", "payer", "momo", "mtn", "orange", "historique", "transactions", "reference"
     ]):
         matches.append((
             "paiements_et_historique",
             0.93,
-            "Les reglements s'effectuent via MTN Mobile Money ou Orange Money lors de la planification ou de la demande "
-            "de collecte, et l'application conserve l'historique des paiements."
+            "Les paiements s'effectuent via MTN Mobile Money ou Orange Money lors de la creation de la collecte, "
+            "et l'historique des paiements (avec reference, motif et statut) est visible dans l'application."
         ))
 
     if _has_any(norm_q, [
-        "employe", "personnel", "affecter", "affecte", "agent", "statut", "etat", "validation", "admin", "suivi"
+        "employe", "personnel", "affecter", "affecte", "agent", "statut", "etat", "validation", "admin", "suivi", "collectee", "en cours"
     ]):
         matches.append((
             "roles_et_suivi",
             0.92,
-            "Les comptes employes sont soumis a la validation de l'administrateur. L'administrateur affecte ensuite les "
-            "employes aux collectes, et le statut, la quantite, les frais supplementaires eventuels et l'employe affecte "
-            "sont suivis dans l'application."
+            "Les comptes employes sont soumis a la validation de l'administrateur avant l'execution active des collectes. "
+            "L'administrateur affecte un employe aux collectes (statut AFFECTEE), puis l'employe valide peut passer la "
+            "collecte en EN_COURS puis COLLECTEE, avec suivi dans l'application."
         ))
 
     if matches:
@@ -125,10 +138,10 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
 
     zone_note = f" (zone : {ctx.get('zone')})" if ctx.get("zone") else ""
     return (
-        f"Je reponds uniquement sur le fonctionnement reel de l'application INF 4077 a Yaounde 6{zone_note} : "
-        "quota hebdomadaire Standard (25 kg) et depassement, collecte planifiee ou a la demande, "
-        "formule / service express VIP, paiements MTN Mobile Money ou Orange Money et historique, "
-        "validation et affectation des employes par l'administrateur et suivi des collectes.",
+        f"Je reponds sur les procedes de l'application INF4077 a Yaounde 6{zone_note} : "
+        "quota hebdomadaire Standard (25 kg/sem) et depassement, collecte planifiee ou a la demande, "
+        "service Express / Prioritaire VIP et formule VIP, paiements MTN Mobile Money ou Orange Money avec historique, "
+        "validation et affectation des employes par l'administrateur et suivi des statuts.",
         "grounded_process",
         0.85,
     )
@@ -153,7 +166,7 @@ def _call_gemini_api(question: str, context: dict[str, Any] | None = None) -> tu
         ],
         "generationConfig": {
             "temperature": 0.0,
-            "maxOutputTokens": 400,
+            "maxOutputTokens": 450,
         },
     }
 
