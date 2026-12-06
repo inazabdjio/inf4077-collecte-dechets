@@ -4,6 +4,7 @@ export const API_BASE_URL = window.API_BASE_URL || "https://inf4077-collecte-dec
 
 const SESSION_KEY = "inf4077_session_user";
 const FALLBACK_DB_KEY = "inf4077_local_store_v1";
+const APPROVED_EMPLOYEES_KEY = "inf4077_approved_employees_v1";
 
 export function saveSession(user) {
   localStorage.setItem(SESSION_KEY, JSON.stringify(user));
@@ -21,6 +22,38 @@ export function getSession() {
 
 export function clearSession() {
   localStorage.removeItem(SESSION_KEY);
+}
+
+function getApprovedEmployeeSet() {
+  try {
+    const raw = localStorage.getItem(APPROVED_EMPLOYEES_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function markEmployeeApprovedLocal(employee) {
+  const set = getApprovedEmployeeSet();
+  if (employee?.id !== undefined && employee?.id !== null) set.add(String(employee.id));
+  if (employee?.phone) set.add(String(employee.phone).trim());
+  localStorage.setItem(APPROVED_EMPLOYEES_KEY, JSON.stringify(Array.from(set)));
+}
+
+export function isEmployeeApprovedStatus(user) {
+  if (!user) return false;
+  const approvedSet = getApprovedEmployeeSet();
+  if (
+    (user.id !== undefined && user.id !== null && approvedSet.has(String(user.id))) ||
+    (user.phone && approvedSet.has(String(user.phone).trim()))
+  ) {
+    return true;
+  }
+  if (typeof user.is_approved === "boolean") return user.is_approved;
+  if (typeof user.approved === "boolean") return user.approved;
+  const st = String(user.status || user.approval_status || "").toUpperCase();
+  return !["EN_ATTENTE", "PENDING", "PENDING_ADMIN_APPROVAL", "NON_VALIDE"].includes(st);
 }
 
 function getLocalStore() {
@@ -89,6 +122,7 @@ export const ApiService = {
       }
       const role = ["CLIENT", "EMPLOYEE", "ADMIN"].includes(payload.role) ? payload.role : "CLIENT";
       const plan = role === "ADMIN" || payload.plan_type === "VIP" ? "VIP" : "STANDARD";
+      const isEmployee = role === "EMPLOYEE";
       const user = {
         id: Date.now(),
         full_name: payload.full_name.trim(),
@@ -103,7 +137,10 @@ export const ApiService = {
             ? "Gestion globale, plannings, personnel et paiements"
             : role === "EMPLOYEE"
             ? "Collecte et suivi des operations affectees"
-            : ""
+            : "",
+        status: isEmployee ? "EN_ATTENTE" : "ACTIF",
+        approval_status: isEmployee ? "PENDING_ADMIN_APPROVAL" : "APPROVED",
+        is_approved: !isEmployee
       };
       db.users.unshift(user);
       setLocalStore(db);
@@ -136,12 +173,32 @@ export const ApiService = {
         plan_type: "STANDARD",
         weekly_quota_kg: 0,
         zone_name: payload.zone_name.trim() || "Biyem-Assi",
-        responsibilities: payload.responsibilities.trim()
+        responsibilities: payload.responsibilities.trim(),
+        status: "ACTIF",
+        approval_status: "APPROVED",
+        is_approved: true
       };
       db.users.unshift(emp);
       setLocalStore(db);
       return { employee: emp };
     }
+  },
+
+  async approveEmployee(employee) {
+    markEmployeeApprovedLocal(employee);
+    const db = getLocalStore();
+    const target = db.users.find(
+      (u) =>
+        (employee?.id !== undefined && String(u.id) === String(employee.id)) ||
+        (employee?.phone && u.phone === employee.phone)
+    );
+    if (target) {
+      target.status = "ACTIF";
+      target.approval_status = "APPROVED";
+      target.is_approved = true;
+      setLocalStore(db);
+    }
+    return { approved: true };
   },
 
   async listCollections(user) {

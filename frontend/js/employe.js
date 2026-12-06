@@ -1,4 +1,4 @@
-import { ApiService, clearSession, getSession } from "./api.js";
+import { ApiService, clearSession, getSession, isEmployeeApprovedStatus } from "./api.js";
 import { mountChatbotWidget } from "./chatbot.js";
 
 let currentUser = null;
@@ -18,30 +18,19 @@ function showAlert(message, isError = false) {
   el.classList.remove("hidden");
 }
 
-function isEmployeeApproved(user) {
-  if (!user) return false;
-  if (typeof user.is_approved === "boolean") return user.is_approved;
-  if (typeof user.approved === "boolean") return user.approved;
-  const status = String(user.status || user.approval_status || "").toUpperCase();
-  if (["EN_ATTENTE", "PENDING", "PENDING_ADMIN_APPROVAL", "NON_VALIDE"].includes(status)) {
-    return false;
-  }
-  return true;
-}
-
 function renderApprovalBanner() {
   const banner = document.getElementById("empApprovalBanner");
   if (!banner) return;
 
-  const approved = isEmployeeApproved(currentUser);
+  const approved = isEmployeeApprovedStatus(currentUser);
   banner.classList.remove("hidden", "error");
   if (!approved) {
     banner.classList.add("error");
     banner.textContent =
       "Votre inscription en tant qu'employe est en attente de verification et d'acceptation par l'administrateur. " +
-      "Vous pouvez consulter votre espace, mais la prise en charge active des collectes sera pleinement active apres validation de l'administrateur.";
+      "Vous pouvez consulter votre espace, mais l'execution active des collectes sera disponible apres validation de l'administrateur.";
   } else {
-    banner.textContent = "Compte employe valide par l'administration. Vous pouvez executer les collectes affectees.";
+    banner.textContent = "Compte employe valide par l'administration.";
   }
 }
 
@@ -50,10 +39,9 @@ function renderEmpStats(collections) {
   const inProgress = collections.filter((c) => c.status === "EN_COURS").length;
   const done = collections.filter((c) => c.status === "COLLECTEE").length;
   const totalKg = collections.reduce((acc, c) => acc + Number(c.quantity_kg || 0), 0);
-  const zoneLabel = currentUser.zone_name || currentUser.zone || "Yaounde 6";
 
   document.getElementById("empMeta").textContent =
-    `${currentUser.full_name || "Employe"} • Zone : ${zoneLabel} • Tel : ${currentUser.phone || "-"}`;
+    `${currentUser.full_name} • Zone : ${currentUser.zone_name || "Yaounde 6"} • Tel : ${currentUser.phone}`;
   document.getElementById("empResponsibilities").textContent =
     currentUser.responsibilities || "Collecte des dechets menagers et suivi des demandes affectees.";
 
@@ -81,7 +69,7 @@ function renderEmpCollections(collections) {
     return;
   }
 
-  const approved = isEmployeeApproved(currentUser);
+  const approved = isEmployeeApprovedStatus(currentUser);
 
   box.innerHTML = collections
     .map((c) => {
@@ -113,8 +101,8 @@ function renderEmpCollections(collections) {
 
   box.querySelectorAll("button[data-action]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      if (!isEmployeeApproved(currentUser)) {
-        showAlert("Votre compte employe doit d'abord etre accepte par l'administrateur.", true);
+      if (!isEmployeeApprovedStatus(currentUser)) {
+        showAlert("Votre inscription employe doit d'abord etre acceptee par l'administrateur.", true);
         return;
       }
       const id = Number(btn.dataset.id);
@@ -132,27 +120,20 @@ function renderEmpCollections(collections) {
 
 async function loadEmpData() {
   renderApprovalBanner();
-  try {
-    const { collections } = await ApiService.listCollections(currentUser);
-    const list = Array.isArray(collections) ? collections : [];
-    renderEmpStats(list);
-    renderEmpCollections(list);
-  } catch (_) {
-    renderEmpStats([]);
-    renderEmpCollections([]);
-  }
+  const { collections } = await ApiService.listCollections(currentUser);
+  renderEmpStats(collections);
+  renderEmpCollections(collections);
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
   const session = getSession();
-  const roleUpper = String(session?.role || session?.user?.role || "").toUpperCase();
-  if (!session || (roleUpper !== "EMPLOYEE" && roleUpper !== "EMPLOYE")) {
+  if (!session || session.role !== "EMPLOYEE") {
     clearSession();
     window.location.href = "./index.html";
     return;
   }
 
-  currentUser = session.user ? { ...session, ...session.user } : session;
+  currentUser = session;
   document.getElementById("btnLogout").addEventListener("click", () => {
     clearSession();
     window.location.href = "./index.html";
