@@ -36,10 +36,10 @@ const LOCAL_FAQ = [
   {
     keywords: [
       "employe", "personnel", "itineraire", "affecter", "affecte",
-      "agent", "statut", "etat", "termine", "en cours"
+      "agent", "statut", "etat", "termine", "en cours", "validation", "admin", "administrateur"
     ],
     answer:
-      "Le personnel de collecte est enregistre avec ses coordonnees et responsabilites, puis affecte aux clients ou itineraires pour realiser les collectes et mettre a jour leur statut."
+      "Le personnel de collecte est enregistre avec ses coordonnees et responsabilites, verifie et valide par l'administrateur, puis affecte aux clients ou itineraires pour realiser les collectes."
   }
 ];
 
@@ -72,13 +72,15 @@ export function localChatbotAnswer(question) {
   if (!q) {
     return "Veuillez poser une question sur les formules Standard/VIP, quotas, collectes ou paiements.";
   }
-if (["bonjour", "salut", "bonsoir", "hello", "coucou"].some((s) => q.includes(s))) {
+
+  if (["bonjour", "salut", "bonsoir", "hello", "coucou"].some((s) => q.includes(s))) {
     return (
       "Bonjour ! Je peux repondre a vos questions sur les formules Standard (25 kg/semaine) et VIP, " +
-      "les frais de depassement, les collectes planifiees ou a la demande, l'affectation des employes " +
+      "les frais de depassement, les collectes planifiees ou a la demande, la validation et l'affectation des employes " +
       "et les paiements par MTN Mobile Money ou Orange Money."
     );
   }
+
   const matches = [];
   for (const item of LOCAL_FAQ) {
     let score = 0;
@@ -103,7 +105,7 @@ if (["bonjour", "salut", "bonsoir", "hello", "coucou"].some((s) => q.includes(s)
     `Concernant votre question (« ${raw} ») : dans l'application de collecte des dechets a Yaounde 6, ` +
     "les clients Standard disposent d'un quota hebdomadaire (25 kg par defaut, avec frais supplementaires en cas de depassement), " +
     "les clients VIP beneficient d'un service prioritaire, vous pouvez demander une collecte a la demande ou planifiee, " +
-    "payer via MTN Mobile Money ou Orange Money avec historique complet, et suivre l'affectation de l'employe."
+    "payer via MTN Mobile Money ou Orange Money avec historique complet, et suivre la validation et l'affectation de l'employe."
   );
 }
 
@@ -114,7 +116,7 @@ export async function getChatbotReply(question) {
       return remote.reply.trim();
     }
   } catch (_) {
-    // Repli automatique sur la reponse locale si le backend ne repond pas ou n'a pas de route distante
+    // Repli automatique sur la reponse locale
   }
   return localChatbotAnswer(question);
 }
@@ -200,7 +202,7 @@ export function mountChatbotWidget({
     try {
       const reply = await getChatbotReply(question);
       appendMessage("bot", reply);
-    } catch (err) {
+    } catch (_) {
       appendMessage("bot", localChatbotAnswer(question));
     } finally {
       inputEl.disabled = false;
@@ -212,6 +214,7 @@ export function mountChatbotWidget({
     benchBtn.addEventListener("click", async () => {
       benchBtn.disabled = true;
       benchBox.classList.remove("hidden");
+      benchBox.style.display = "block";
       benchBox.textContent = "Evaluation du benchmark en cours...";
 
       try {

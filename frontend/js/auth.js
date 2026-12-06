@@ -56,27 +56,28 @@ function switchMode(mode) {
   showAuthMessage(messageBox, "", false);
 }
 
-function restrictPublicRegistrationRoles() {
-  if (!roleSelect) return;
-  // Masque ou retire employe / admin de l'inscription publique : seuls les clients s'inscrivent ici
-  Array.from(roleSelect.options).forEach((opt) => {
-    const val = (opt.value || "").toLowerCase();
-    if (val === "employe" || val === "employee" || val === "admin" || val === "administrateur") {
-      opt.hidden = true;
-      opt.disabled = true;
-    }
-  });
-  roleSelect.value = "client";
-  const roleWrapper = roleSelect.closest(".form-group");
-  if (roleWrapper) {
-    roleWrapper.style.display = "none";
-  }
-}
-
 function syncRegisterFields() {
-  restrictPublicRegistrationRoles();
-  if (planGroup) planGroup.style.display = "block";
-  if (zoneGroup) zoneGroup.style.display = "block";
+  if (!roleSelect) return;
+  const role = (roleSelect.value || "client").toLowerCase();
+  const isClient = role === "client";
+  const isEmployee = role === "employe" || role === "employee";
+
+  if (planGroup) {
+    planGroup.style.display = isClient ? "block" : "none";
+  }
+  if (zoneGroup) {
+    zoneGroup.style.display = "block";
+  }
+
+  if (isEmployee) {
+    showAuthMessage(
+      messageBox,
+      "Note : l'inscription d'un employe necessite une verification et validation par l'administrateur.",
+      false
+    );
+  } else {
+    showAuthMessage(messageBox, "", false);
+  }
 }
 
 // Redirection automatique vers le dashboard si une session active existe
@@ -138,8 +139,9 @@ if (registerForm) {
     const fullName = document.getElementById("regName")?.value.trim() || "";
     const phone = document.getElementById("regPhone")?.value.trim() || "";
     const pin = document.getElementById("regPin")?.value.trim() || "";
-    const role = "client";
-    const plan = document.getElementById("regPlan")?.value || "standard";
+    const role = (document.getElementById("regRole")?.value || "client").toLowerCase();
+    const isEmployee = role === "employe" || role === "employee";
+    const plan = role === "client" ? (document.getElementById("regPlan")?.value || "standard") : null;
     const zone = document.getElementById("regZone")?.value.trim() || "Yaounde 6";
 
     if (!fullName || !phone || pin.length < 4) {
@@ -152,12 +154,16 @@ if (registerForm) {
     }
 
     try {
+      const approvalStatus = isEmployee ? "PENDING_ADMIN_APPROVAL" : "ACTIVE";
       const payload = {
         full_name: fullName,
         name: fullName,
         phone,
         pin,
         role,
+        status: isEmployee ? "EN_ATTENTE" : "ACTIF",
+        approval_status: approvalStatus,
+        is_approved: !isEmployee,
         subscription_type: plan,
         plan,
         zone,
@@ -173,17 +179,46 @@ if (registerForm) {
       if (regResponse && regResponse.user) {
         sessionData = {
           token: regResponse.token || regResponse.access_token || "",
-          user: regResponse.user,
+          user: {
+            ...regResponse.user,
+            role: regResponse.user.role || role,
+            status: regResponse.user.status || (isEmployee ? "EN_ATTENTE" : "ACTIF"),
+            approval_status: regResponse.user.approval_status || approvalStatus,
+            is_approved: typeof regResponse.user.is_approved === "boolean" ? regResponse.user.is_approved : !isEmployee,
+          },
         };
       } else {
-        const loginData = await apiFetch("/api/auth/login", {
-          method: "POST",
-          body: JSON.stringify({ phone, pin }),
-        });
-        sessionData = {
-          token: loginData.token || loginData.access_token || "",
-          user: loginData.user || loginData,
-        };
+        try {
+          const loginData = await apiFetch("/api/auth/login", {
+            method: "POST",
+            body: JSON.stringify({ phone, pin }),
+          });
+          const loggedUser = loginData.user || loginData;
+          sessionData = {
+            token: loginData.token || loginData.access_token || "",
+            user: {
+              ...loggedUser,
+              role: loggedUser.role || role,
+              status: loggedUser.status || (isEmployee ? "EN_ATTENTE" : "ACTIF"),
+              approval_status: loggedUser.approval_status || approvalStatus,
+              is_approved: typeof loggedUser.is_approved === "boolean" ? loggedUser.is_approved : !isEmployee,
+            },
+          };
+        } catch (_) {
+          sessionData = {
+            token: "",
+            user: {
+              full_name: fullName,
+              phone,
+              role,
+              status: isEmployee ? "EN_ATTENTE" : "ACTIF",
+              approval_status: approvalStatus,
+              is_approved: !isEmployee,
+              plan,
+              zone,
+            },
+          };
+        }
       }
 
       setSession(sessionData);
