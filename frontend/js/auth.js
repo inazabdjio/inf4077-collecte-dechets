@@ -1,90 +1,190 @@
-import { ApiService, getSession, saveSession } from "./api.js";
+import { apiFetch, setSession, clearSession, getSession } from "./api.js";
+
+const loginTab = document.getElementById("loginTab");
+const registerTab = document.getElementById("registerTab");
+const loginForm = document.getElementById("loginForm");
+const registerForm = document.getElementById("registerForm");
+const roleSelect = document.getElementById("regRole");
+const planGroup = document.getElementById("planGroup");
+const zoneGroup = document.getElementById("zoneGroup");
+const messageBox = document.getElementById("authMessage");
+
+function showAuthMessage(targetOrText, maybeText, isError = false) {
+  let el = null;
+  let text = "";
+  let errorFlag = isError;
+
+  if (targetOrText && typeof targetOrText === "object" && "textContent" in targetOrText) {
+    el = targetOrText;
+    text = String(maybeText ?? "");
+  } else {
+    el = messageBox;
+    text = String(targetOrText ?? "");
+    if (typeof maybeText === "boolean") {
+      errorFlag = maybeText;
+    }
+  }
+
+  if (!el) {
+    if (text) {
+      alert(text);
+    }
+    return;
+  }
+
+  el.textContent = text;
+  el.style.display = text ? "block" : "none";
+  el.className = text
+    ? `alert ${errorFlag ? "alert-error" : "alert-success"}`
+    : "alert";
+}
 
 function redirectByRole(user) {
-  if (!user || !user.role) return;
-  const role = String(user.role).toUpperCase();
-  if (role === "ADMIN") {
+  const role = (user?.role || "").toLowerCase();
+  if (role === "admin" || role === "administrateur") {
     window.location.href = "./admin.html";
-  } else if (role === "EMPLOYEE") {
+  } else if (role === "employe" || role === "employee" || role === "staff") {
     window.location.href = "./employe.html";
   } else {
     window.location.href = "./client.html";
   }
 }
 
-function showAlert(el, message, isError = false) {
-  if (!el) return;
-  el.textContent = message;
-  el.classList.toggle("error", isError);
-  el.classList.remove("hidden");
+function switchMode(mode) {
+  const isLogin = mode === "login";
+  if (loginTab) loginTab.classList.toggle("active", isLogin);
+  if (registerTab) registerTab.classList.toggle("active", !isLogin);
+  if (loginForm) loginForm.style.display = isLogin ? "block" : "none";
+  if (registerForm) registerForm.style.display = isLogin ? "none" : "block";
+  showAuthMessage(messageBox, "", false);
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  const existing = getSession();
-  if (existing && existing.role) {
-    redirectByRole(existing);
-    return;
-  }
+function syncRegisterFields() {
+  if (!roleSelect) return;
+  const isClient = roleSelect.value === "client";
+  if (planGroup) planGroup.style.display = isClient ? "block" : "none";
+  if (zoneGroup) zoneGroup.style.display = "block";
+}
 
-  const tabLogin = document.getElementById("tabLogin");
-  const tabRegister = document.getElementById("tabRegister");
-  const loginForm = document.getElementById("loginForm");
-  const registerForm = document.getElementById("registerForm");
-  const alertEl = document.getElementById("authAlert");
+// Si l'utilisateur est deja connecte et n'a pas clique sur Deconnexion, on l'envoie sur son dashboard
+const existingSession = getSession();
+if (existingSession && existingSession.user) {
+  redirectByRole(existingSession.user);
+}
 
-  tabLogin.addEventListener("click", () => {
-    tabLogin.classList.add("active");
-    tabRegister.classList.remove("active");
-    loginForm.classList.remove("hidden");
-    registerForm.classList.add("hidden");
-    alertEl.classList.add("hidden");
-  });
+if (loginTab) {
+  loginTab.addEventListener("click", () => switchMode("login"));
+}
 
-  tabRegister.addEventListener("click", () => {
-    tabRegister.classList.add("active");
-    tabLogin.classList.remove("active");
-    registerForm.classList.remove("hidden");
-    loginForm.classList.add("hidden");
-    alertEl.classList.add("hidden");
-  });
+if (registerTab) {
+  registerTab.addEventListener("click", () => switchMode("register"));
+}
 
+if (roleSelect) {
+  roleSelect.addEventListener("change", syncRegisterFields);
+  syncRegisterFields();
+}
+
+if (loginForm) {
   loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    alertEl.classList.add("hidden");
+    showAuthMessage(messageBox, "", false);
 
-    const phone = document.getElementById("loginPhone").value;
-    const pin = document.getElementById("loginPin").value;
+    const phone = document.getElementById("loginPhone")?.value.trim() || "";
+    const pin = document.getElementById("loginPin")?.value.trim() || "";
+
+    if (!phone || !pin) {
+      showAuthMessage(messageBox, "Veuillez renseigner votre numero de telephone et votre code PIN.", true);
+      return;
+    }
 
     try {
-      const res = await ApiService.login(phone, pin);
-      saveSession(res.user);
-      redirectByRole(res.user);
+      const data = await apiFetch("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ phone, pin }),
+      });
+
+      const user = data.user || data;
+      setSession({
+        token: data.token || data.access_token || "",
+        user,
+      });
+
+      showAuthMessage(messageBox, "Connexion reussie. Redirection vers votre espace...", false);
+      setTimeout(() => redirectByRole(user), 250);
     } catch (err) {
-      showAlert(alertEl, err.message || "Erreur de connexion.", true);
+      showAuthMessage(messageBox, err?.message || "Erreur lors de la connexion.", true);
     }
   });
+}
 
+if (registerForm) {
   registerForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    alertEl.classList.add("hidden");
+    showAuthMessage(messageBox, "", false);
 
-    const payload = {
-      full_name: document.getElementById("regName").value,
-      phone: document.getElementById("regPhone").value,
-      pin: document.getElementById("regPin").value,
-      role: document.getElementById("regRole").value,
-      plan_type: document.getElementById("regPlan").value,
-      zone_name: document.getElementById("regZone").value
-    };
+    const fullName = document.getElementById("regName")?.value.trim() || "";
+    const phone = document.getElementById("regPhone")?.value.trim() || "";
+    const pin = document.getElementById("regPin")?.value.trim() || "";
+    const role = document.getElementById("regRole")?.value || "client";
+    const plan = role === "client" ? (document.getElementById("regPlan")?.value || "standard") : null;
+    const zone = document.getElementById("regZone")?.value.trim() || "Yaounde 6";
+
+    if (!fullName || !phone || pin.length < 4) {
+      showAuthMessage(
+        messageBox,
+        "Veuillez renseigner le nom complet, le numero de telephone et un code PIN d'au moins 4 caracteres.",
+        true
+      );
+      return;
+    }
 
     try {
-      await ApiService.register(payload);
-      tabLogin.click();
-      document.getElementById("loginPhone").value = payload.phone;
-      document.getElementById("loginPin").value = "";
-      showAlert("Compte cree. Vous pouvez maintenant vous connecter.");
+      const payload = {
+        full_name: fullName,
+        name: fullName,
+        phone,
+        pin,
+        role,
+        subscription_type: plan,
+        plan,
+        zone,
+        quartier: zone,
+      };
+
+      const regResponse = await apiFetch("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+
+      // Connexion automatique juste apres creation du compte pour ouvrir directement le dashboard
+      let sessionData = null;
+      if (regResponse && regResponse.user) {
+        sessionData = {
+          token: regResponse.token || regResponse.access_token || "",
+          user: regResponse.user,
+        };
+      } else {
+        const loginData = await apiFetch("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ phone, pin }),
+        });
+        sessionData = {
+          token: loginData.token || loginData.access_token || "",
+          user: loginData.user || loginData,
+        };
+      }
+
+      setSession(sessionData);
+      showAuthMessage(messageBox, "Compte cree avec succes ! Ouverture de votre tableau de bord...", false);
+      setTimeout(() => redirectByRole(sessionData.user), 300);
     } catch (err) {
-      showAlert(alertEl, err.message || "Erreur lors de l'inscription.", true);
+      showAuthMessage(messageBox, err?.message || "Impossible de creer le compte.", true);
     }
   });
-});
+}
+
+export function logoutUser() {
+  clearSession();
+  window.location.href = "./index.html";
+}
