@@ -1,6 +1,6 @@
 /* Couche d'acces API Python (Render) avec repli local si hors ligne */
 
-export const API_BASE_URL = window.API_BASE_URL || "http://localhost:8000";
+export const API_BASE_URL = window.API_BASE_URL || "https://inf4077-collecte-dechets.onrender.com";
 
 const SESSION_KEY = "inf4077_session_user";
 const FALLBACK_DB_KEY = "inf4077_local_store_v1";
