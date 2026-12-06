@@ -119,7 +119,7 @@ def _call_gemini_api(question: str, context: dict[str, Any] | None = None) -> tu
     if not api_key:
         return None, "GEMINI_API_KEY_MISSING"
 
-    model = (os.getenv("GEMINI_MODEL") or "gemini-2.5-flash").strip()
+    model = (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
     ctx_str = json.dumps(context or {}, ensure_ascii=False)
     prompt = f"{SYSTEM_PROMPT}\n\nContexte utilisateur : {ctx_str}\n\nQuestion : {question.strip()}"
 
