@@ -26,9 +26,6 @@ function showAuthMessage(targetOrText, maybeText, isError = false) {
   }
 
   if (!el) {
-    if (text) {
-      alert(text);
-    }
     return;
   }
 
@@ -59,14 +56,30 @@ function switchMode(mode) {
   showAuthMessage(messageBox, "", false);
 }
 
-function syncRegisterFields() {
+function restrictPublicRegistrationRoles() {
   if (!roleSelect) return;
-  const isClient = roleSelect.value === "client";
-  if (planGroup) planGroup.style.display = isClient ? "block" : "none";
+  // Masque ou retire employe / admin de l'inscription publique : seuls les clients s'inscrivent ici
+  Array.from(roleSelect.options).forEach((opt) => {
+    const val = (opt.value || "").toLowerCase();
+    if (val === "employe" || val === "employee" || val === "admin" || val === "administrateur") {
+      opt.hidden = true;
+      opt.disabled = true;
+    }
+  });
+  roleSelect.value = "client";
+  const roleWrapper = roleSelect.closest(".form-group");
+  if (roleWrapper) {
+    roleWrapper.style.display = "none";
+  }
+}
+
+function syncRegisterFields() {
+  restrictPublicRegistrationRoles();
+  if (planGroup) planGroup.style.display = "block";
   if (zoneGroup) zoneGroup.style.display = "block";
 }
 
-// Si l'utilisateur est deja connecte et n'a pas clique sur Deconnexion, on l'envoie sur son dashboard
+// Redirection automatique vers le dashboard si une session active existe
 const existingSession = getSession();
 if (existingSession && existingSession.user) {
   redirectByRole(existingSession.user);
@@ -82,8 +95,8 @@ if (registerTab) {
 
 if (roleSelect) {
   roleSelect.addEventListener("change", syncRegisterFields);
-  syncRegisterFields();
 }
+syncRegisterFields();
 
 if (loginForm) {
   loginForm.addEventListener("submit", async (e) => {
@@ -110,8 +123,7 @@ if (loginForm) {
         user,
       });
 
-      showAuthMessage(messageBox, "Connexion reussie. Redirection vers votre espace...", false);
-      setTimeout(() => redirectByRole(user), 250);
+      redirectByRole(user);
     } catch (err) {
       showAuthMessage(messageBox, err?.message || "Erreur lors de la connexion.", true);
     }
@@ -126,8 +138,8 @@ if (registerForm) {
     const fullName = document.getElementById("regName")?.value.trim() || "";
     const phone = document.getElementById("regPhone")?.value.trim() || "";
     const pin = document.getElementById("regPin")?.value.trim() || "";
-    const role = document.getElementById("regRole")?.value || "client";
-    const plan = role === "client" ? (document.getElementById("regPlan")?.value || "standard") : null;
+    const role = "client";
+    const plan = document.getElementById("regPlan")?.value || "standard";
     const zone = document.getElementById("regZone")?.value.trim() || "Yaounde 6";
 
     if (!fullName || !phone || pin.length < 4) {
@@ -157,7 +169,6 @@ if (registerForm) {
         body: JSON.stringify(payload),
       });
 
-      // Connexion automatique juste apres creation du compte pour ouvrir directement le dashboard
       let sessionData = null;
       if (regResponse && regResponse.user) {
         sessionData = {
@@ -176,8 +187,7 @@ if (registerForm) {
       }
 
       setSession(sessionData);
-      showAuthMessage(messageBox, "Compte cree avec succes ! Ouverture de votre tableau de bord...", false);
-      setTimeout(() => redirectByRole(sessionData.user), 300);
+      redirectByRole(sessionData.user);
     } catch (err) {
       showAuthMessage(messageBox, err?.message || "Impossible de creer le compte.", true);
     }

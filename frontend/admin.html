@@ -96,16 +96,16 @@
         <aside class="stack">
           <section class="card stack">
             <div class="chat-header">
-              <h2 class="card-title">Assistant & Benchmark</h2>
+              <h2 class="card-title">Assistant Chatbot & Benchmark</h2>
               <button id="btnBenchmark" type="button" class="btn btn-secondary btn-sm">Evaluer Benchmark</button>
             </div>
-            <p class="muted">Testez le chatbot et verifiez son score sur les paires questions-reponses de reference.</p>
+            <p class="muted">Posez vos questions au chatbot ou cliquez sur « Evaluer Benchmark » pour afficher le score et le detail des tests.</p>
+            <div id="benchmarkBox" class="benchmark-panel"></div>
             <div id="chatLog" class="chat-box"></div>
             <form id="chatForm" class="chat-form">
               <input id="chatInput" type="text" placeholder="Tester une question..." required />
               <button type="submit" class="btn btn-primary btn-sm">Envoyer</button>
             </form>
-            <div id="benchmarkBox" class="benchmark-panel hidden"></div>
           </section>
         </aside>
       </div>
