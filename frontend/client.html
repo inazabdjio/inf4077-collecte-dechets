@@ -26,7 +26,7 @@
         <!-- TABLEAU DE BORD CLIENT -->
         <section class="card stack">
           <div>
-            <h2 class="card-title">Tableau de bord & Formule</h2>
+            <h2 class="card-title">Tableau de bord & Services</h2>
             <p id="clientPlanDesc" class="muted"></p>
           </div>
           <div id="clientStats" class="stats-grid"></div>
@@ -37,7 +37,7 @@
           <div>
             <h2 class="card-title">Planifier une collecte ou faire une demande</h2>
             <p class="muted">
-              Choisissez la periode, les jours de passage ou une collecte a la demande, estimez la quantite (kg) et validez le paiement.
+              Choisissez votre type de service (Standard, VIP ou A la demande), la periode, les jours de passage, estimez la quantite (kg) et validez le paiement.
             </p>
           </div>
 
@@ -46,9 +46,9 @@
               <label class="form-group">
                 <span>Type de service</span>
                 <select id="serviceType">
-                  <option value="PLANIFIEE">Collecte Planifiee (Abonnement)</option>
-                  <option value="A_LA_DEMANDE">Collecte a la demande (Hors planning)</option>
-                  <option value="EXPRESS_VIP">Service Express / Prioritaire VIP</option>
+                  <option value="STANDARD">Service Standard</option>
+                  <option value="VIP">Service VIP</option>
+                  <option value="A_LA_DEMANDE">Service A la demande</option>
                 </select>
               </label>
 
@@ -86,13 +86,20 @@
               </div>
             </div>
 
-            <label class="form-group">
-              <span>Moyen de paiement</span>
-              <select id="paymentMethod">
-                <option value="MTN_MOMO">MTN Mobile Money</option>
-                <option value="ORANGE_MONEY">Orange Money</option>
-              </select>
-            </label>
+            <div class="grid-2">
+              <label class="form-group">
+                <span>Moyen de paiement</span>
+                <select id="paymentMethod">
+                  <option value="MTN_MOMO">MTN Mobile Money</option>
+                  <option value="ORANGE_MONEY">Orange Money</option>
+                </select>
+              </label>
+
+              <label class="form-group">
+                <span>Numero de paiement (MTN / Orange)</span>
+                <input id="paymentPhone" type="tel" placeholder="Ex. 67XXXXXXXX (MTN) ou 69XXXXXXXX (Orange)" required />
+              </label>
+            </div>
 
             <div class="estimate-box">
               <span>Montant estime (frais & supplement quota inclus) :</span>
@@ -118,7 +125,7 @@
         <section class="card stack">
           <div>
             <h2 class="card-title">Historique de mes paiements</h2>
-            <p class="muted">References de transactions, motifs (abonnement, supplement quota, collecte a la demande) et confirmations.</p>
+            <p class="muted">References de transactions, motifs (standard, VIP, a la demande, supplement quota) et confirmations.</p>
           </div>
           <div id="myPaymentsList" class="stack"></div>
         </section>
@@ -131,7 +138,7 @@
             <h2 class="card-title">Assistant Chatbot & Benchmark</h2>
             <button id="btnBenchmark" type="button" class="btn btn-secondary btn-sm">Evaluer Benchmark</button>
           </div>
-          <p class="muted">Posez vos questions sur les formules, quotas, jours de passage ou paiements, ou lancez le benchmark.</p>
+          <p class="muted">Posez vos questions sur les services, quotas, jours de passage ou paiements, ou lancez le benchmark.</p>
 
           <div id="benchmarkBox" class="benchmark-panel"></div>
 

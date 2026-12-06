@@ -1,6 +1,8 @@
+import re
 from typing import Optional
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from auth_utils import hash_pin, normalize_phone, verify_pin
@@ -29,6 +31,10 @@ app.add_middleware(
 )
 
 
+def _normalize_full_name(name: str) -> str:
+    return re.sub(r"\s+", " ", (name or "").strip()).lower()
+
+
 @app.on_event("startup")
 def on_startup():
     Base.metadata.create_all(bind=engine)
@@ -41,15 +47,28 @@ def health_check():
 
 @app.post("/api/auth/login")
 def login(payload: LoginSchema, db: Session = Depends(get_db)):
-    clean_phone = normalize_phone(payload.phone)
-    user = db.query(User).filter(User.phone == clean_phone).first()
+    clean_name = re.sub(r"\s+", " ", payload.full_name.strip())
+    norm_name = _normalize_full_name(clean_name)
+
+    user = (
+        db.query(User)
+        .filter(func.lower(func.trim(User.full_name)) == norm_name)
+        .first()
+    )
+    if not user:
+        for candidate in db.query(User).all():
+            if _normalize_full_name(candidate.full_name) == norm_name:
+                user = candidate
+                break
+
     if not user or not verify_pin(payload.pin, user.password_hash):
-        raise HTTPException(status_code=401, detail="Telephone ou code PIN incorrect.")
+        raise HTTPException(status_code=401, detail="Nom complet ou code PIN incorrect.")
     return {"user": user}
 
 
 @app.post("/api/auth/register")
 def register(payload: RegisterSchema, db: Session = Depends(get_db)):
+    clean_name = re.sub(r"\s+", " ", payload.full_name.strip())
     clean_phone = normalize_phone(payload.phone)
     if len(clean_phone) < 6:
         raise HTTPException(status_code=400, detail="Numero de telephone invalide.")
@@ -57,8 +76,8 @@ def register(payload: RegisterSchema, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Ce numero de telephone existe deja.")
 
     role = payload.role if payload.role in ("CLIENT", "EMPLOYEE", "ADMIN") else "CLIENT"
-    plan = "VIP" if (role == "ADMIN" or payload.plan_type == "VIP") else "STANDARD"
-    quota = 999.0 if role == "ADMIN" else (100.0 if plan == "VIP" else 25.0)
+    plan = "STANDARD"
+    quota = 999.0 if role == "ADMIN" else 25.0
     resp = payload.responsibilities.strip() or (
         "Gestion globale, plannings, personnel et paiements"
         if role == "ADMIN"
@@ -66,7 +85,7 @@ def register(payload: RegisterSchema, db: Session = Depends(get_db)):
     )
 
     user = User(
-        full_name=payload.full_name.strip(),
+        full_name=clean_name,
         phone=clean_phone,
         password_hash=hash_pin(payload.pin),
         role=role,
@@ -160,16 +179,21 @@ def create_collection(payload: CollectionCreateSchema, db: Session = Depends(get
     if not user:
         raise HTTPException(status_code=404, detail="Client introuvable.")
 
-    order, payment = create_collection_with_payment(
-        db=db,
-        user=user,
-        service_type=payload.service_type,
-        frequency=payload.frequency,
-        period_label=payload.period_label,
-        days=payload.days,
-        quantity_kg=payload.quantity_kg,
-        payment_method=payload.payment_method,
-    )
+    try:
+        order, payment = create_collection_with_payment(
+            db=db,
+            user=user,
+            service_type=payload.service_type,
+            frequency=payload.frequency,
+            period_label=payload.period_label,
+            days=payload.days,
+            quantity_kg=payload.quantity_kg,
+            payment_method=payload.payment_method,
+            payment_phone=payload.payment_phone,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
     return {"collection": order, "payment": payment}
 
 

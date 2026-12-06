@@ -70,13 +70,21 @@ function initAuthPage() {
       e.preventDefault();
       clearAuthAlert();
 
-      const phone = document.getElementById("loginPhone")?.value || "";
+      const fullName =
+        document.getElementById("loginName")?.value ||
+        document.getElementById("loginPhone")?.value ||
+        "";
       const pin = document.getElementById("loginPin")?.value || "";
       const submitBtn = loginForm.querySelector('button[type="submit"]');
 
+      if (!fullName.trim()) {
+        showAuthAlert("Veuillez saisir votre nom complet.", true);
+        return;
+      }
+
       if (submitBtn) submitBtn.disabled = true;
       try {
-        const res = await ApiService.login(phone, pin);
+        const res = await ApiService.login(fullName, pin);
         if (!res?.user) {
           throw new Error("Reponse de connexion invalide.");
         }
@@ -100,7 +108,6 @@ function initAuthPage() {
         phone: document.getElementById("regPhone")?.value || "",
         pin: document.getElementById("regPin")?.value || "",
         role: document.getElementById("regRole")?.value || "CLIENT",
-        plan_type: document.getElementById("regPlan")?.value || "STANDARD",
         zone_name: document.getElementById("regZone")?.value || ""
       };
       const submitBtn = registerForm.querySelector('button[type="submit"]');

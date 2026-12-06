@@ -27,32 +27,58 @@ function getSelectedDays() {
   return Array.from(document.querySelectorAll('input[name="days"]:checked')).map((cb) => cb.value);
 }
 
+function normalizeCameroonPhone(rawPhone) {
+  let digits = String(rawPhone || "").replace(/\D/g, "");
+  if (digits.startsWith("237") && digits.length >= 11) {
+    digits = digits.slice(3);
+  }
+  return digits;
+}
+
+function validatePaymentPhone(method, rawPhone) {
+  const digits = normalizeCameroonPhone(rawPhone);
+  if (!digits || digits.length < 8) {
+    return { valid: false, normalized: digits, message: "Veuillez saisir un numero de telephone valide." };
+  }
+
+  const mtnPrefix = /^(67\d{7}|65[0-4]\d{6}|68\d{7})$/;
+  const orangePrefix = /^(69\d{7}|65[5-9]\d{6})$/;
+
+  if (method === "MTN_MOMO" && !mtnPrefix.test(digits)) {
+    return {
+      valid: false,
+      normalized: digits,
+      message: "Ce numero ne correspond pas aux prefixes MTN Mobile Money (ex. 67..., 650-654..., 68...)."
+    };
+  }
+
+  if (method === "ORANGE_MONEY" && !orangePrefix.test(digits)) {
+    return {
+      valid: false,
+      normalized: digits,
+      message: "Ce numero ne correspond pas aux prefixes Orange Money (ex. 69..., 655-659...)."
+    };
+  }
+
+  return { valid: true, normalized: digits, message: "" };
+}
+
 function computeClientEstimate() {
   if (!currentUser) return;
-  const serviceType = document.getElementById("serviceType").value;
-  const qty = Math.max(0.5, Number(document.getElementById("quantityKg").value) || 0.5);
+  const serviceType = String(document.getElementById("serviceType")?.value || "STANDARD").toUpperCase();
+  const qty = Math.max(0.5, Number(document.getElementById("quantityKg")?.value) || 0.5);
   const daysCount = Math.max(1, getSelectedDays().length);
-  const plan = (currentUser.plan_type || "STANDARD").toUpperCase();
   const quota = Number(currentUser.weekly_quota_kg || 25);
 
   let amount = 0;
   let detail = "";
 
-  if (serviceType === "EXPRESS_VIP") {
-    if (plan === "VIP") {
-      amount = 0;
-      detail = " (Inclus dans votre avantage VIP)";
-    } else {
-      amount = 2000;
-      detail = " (Tarif service express VIP)";
-    }
-  } else if (serviceType === "A_LA_DEMANDE") {
-    const rate = plan === "VIP" ? 50 : 100;
-    amount = Math.round(qty * rate * 100) / 100;
-    detail = ` (${rate} FCFA/kg en collecte a la demande)`;
-  } else if (plan === "VIP") {
+  if (serviceType === "VIP") {
     amount = 1500;
-    detail = " (Forfait mensuel VIP etendu)";
+    detail = " (Service VIP prioritaire et etendu)";
+  } else if (serviceType === "A_LA_DEMANDE") {
+    amount = Math.round(qty * 100 * 100) / 100;
+    detail = " (100 FCFA/kg en service a la demande)";
   } else {
     const base = 500 * daysCount;
     const excess = Math.max(0, qty - quota);
@@ -61,30 +87,31 @@ function computeClientEstimate() {
     if (extraFee > 0) {
       detail = ` (Base ${formatFcfa(base)} + ${excess.toFixed(1)} kg d'excedent = +${formatFcfa(extraFee)})`;
     } else {
-      detail = ` (Dans le quota de ${quota} kg/sem)`;
+      detail = ` (Service Standard — Quota ${quota} kg/sem)`;
     }
   }
 
-  document.getElementById("priceEstimate").textContent = `${formatFcfa(amount)}${detail}`;
+  const estEl = document.getElementById("priceEstimate");
+  if (estEl) {
+    estEl.textContent = `${formatFcfa(amount)}${detail}`;
+  }
 }
 
 function renderStats(collections, payments) {
-  const plan = (currentUser.plan_type || "STANDARD").toUpperCase();
+  const selectedService = String(document.getElementById("serviceType")?.value || "STANDARD").toUpperCase();
   const quota = Number(currentUser.weekly_quota_kg || 25);
   const totalQty = collections.reduce((acc, c) => acc + Number(c.quantity_kg || 0), 0);
   const totalPaid = payments.reduce((acc, p) => acc + Number(p.amount || 0), 0);
   const doneCount = collections.filter((c) => c.status === "COLLECTEE").length;
 
-  document.getElementById("clientPlanBadge").textContent = `CLIENT ${plan}`;
+  document.getElementById("clientPlanBadge").textContent = `CLIENT • ${selectedService}`;
   document.getElementById("clientMeta").textContent = `${currentUser.full_name} • Zone : ${currentUser.zone_name}`;
   document.getElementById("clientPlanDesc").textContent =
-    plan === "VIP"
-      ? "Formule VIP active : priorite de passage, conditions etendues et tarifs preferentiels sur les demandes ponctuelles."
-      : `Formule Standard active : quota de reference de ${quota} kg/semaine. Tout depassement genere un supplement automatique ou peut faire l'objet d'une collecte a la demande.`;
+    "Choisissez directement votre type de service (Standard, VIP ou A la demande) dans le formulaire ci-dessous, indiquez votre quantite et reglez via MTN Mobile Money ou Orange Money.";
 
   const stats = [
-    { label: "Formule", value: plan },
-    { label: "Quota reference", value: plan === "VIP" ? "Etendu VIP" : `${quota} kg/sem` },
+    { label: "Service selectionne", value: selectedService },
+    { label: "Quota reference", value: `${quota} kg/sem` },
     { label: "Collectes (total / faites)", value: `${collections.length} / ${doneCount}` },
     { label: "Volume / Total paye", value: `${totalQty.toFixed(1)} kg • ${formatFcfa(totalPaid)}` }
   ];
@@ -135,7 +162,9 @@ function renderPayments(payments) {
           <strong>Ref : ${escapeHtml(p.reference)}</strong>
           <span class="tag">${escapeHtml(p.status)}</span>
         </div>
-        <div>Motif : <strong>${escapeHtml(p.payment_kind)}</strong> • Moyen : <strong>${escapeHtml(p.method)}</strong></div>
+        <div>Motif : <strong>${escapeHtml(p.payment_kind)}</strong> • Moyen : <strong>${escapeHtml(p.method)}</strong>${
+          p.phone ? ` • Numero : <strong>${escapeHtml(p.phone)}</strong>` : ""
+        }</div>
         <div>Montant : <strong>${formatFcfa(p.amount)}</strong></div>
       </article>`
     )
@@ -158,31 +187,55 @@ function bindEvents() {
     window.location.href = "./index.html";
   });
 
-  ["serviceType", "quantityKg"].forEach((id) => {
-    const el = document.getElementById(id);
-    el.addEventListener("input", computeClientEstimate);
-    el.addEventListener("change", computeClientEstimate);
+  const serviceTypeEl = document.getElementById("serviceType");
+  serviceTypeEl.addEventListener("change", () => {
+    computeClientEstimate();
+    const badge = document.getElementById("clientPlanBadge");
+    if (badge) badge.textContent = `CLIENT • ${String(serviceTypeEl.value || "STANDARD").toUpperCase()}`;
   });
+
+  document.getElementById("quantityKg").addEventListener("input", computeClientEstimate);
+  document.getElementById("quantityKg").addEventListener("change", computeClientEstimate);
 
   document.querySelectorAll('input[name="days"]').forEach((cb) => {
     cb.addEventListener("change", computeClientEstimate);
   });
 
+  document.getElementById("paymentMethod").addEventListener("change", () => {
+    const phoneInput = document.getElementById("paymentPhone");
+    if (!phoneInput) return;
+    const method = document.getElementById("paymentMethod").value;
+    phoneInput.placeholder =
+      method === "ORANGE_MONEY"
+        ? "Ex. 69XXXXXXXX ou 655-659XXXXXXXX"
+        : "Ex. 67XXXXXXXX, 650-654XXXXXXXX ou 68XXXXXXXX";
+  });
+
   document.getElementById("collectionForm").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const method = document.getElementById("paymentMethod").value;
+    const rawPhone = document.getElementById("paymentPhone")?.value || currentUser.phone || "";
+    const phoneCheck = validatePaymentPhone(method, rawPhone);
+
+    if (!phoneCheck.valid) {
+      showAlert(phoneCheck.message, true);
+      return;
+    }
+
     const payload = {
       service_type: document.getElementById("serviceType").value,
       frequency: document.getElementById("frequency").value,
       period_label: document.getElementById("periodLabel").value,
       days: getSelectedDays(),
       quantity_kg: Number(document.getElementById("quantityKg").value),
-      payment_method: document.getElementById("paymentMethod").value
+      payment_method: method,
+      payment_phone: phoneCheck.normalized
     };
 
     try {
       const res = await ApiService.createCollection(currentUser, payload);
       showAlert(
-        `Paiement confirme (${res.payment.reference}) pour un montant de ${formatFcfa(res.payment.amount)}. Collecte enregistree.`
+        `Paiement confirme (${res.payment.reference}) via ${method} (${phoneCheck.normalized}) pour ${formatFcfa(res.payment.amount)}. Collecte enregistree.`
       );
       await loadClientData();
       computeClientEstimate();
@@ -201,6 +254,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   currentUser = session;
+  const phoneInput = document.getElementById("paymentPhone");
+  if (phoneInput && currentUser.phone && !phoneInput.value) {
+    phoneInput.value = currentUser.phone;
+  }
+
   mountChatbotWidget();
   bindEvents();
   computeClientEstimate();

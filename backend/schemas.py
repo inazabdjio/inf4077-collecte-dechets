@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 
 class LoginSchema(BaseModel):
-    phone: str = Field(min_length=4, max_length=30)
+    full_name: str = Field(min_length=2, max_length=120)
     pin: str = Field(min_length=4, max_length=20)
 
 
@@ -13,7 +13,6 @@ class RegisterSchema(BaseModel):
     phone: str = Field(min_length=6, max_length=30)
     pin: str = Field(min_length=4, max_length=20)
     role: Literal["CLIENT", "EMPLOYEE", "ADMIN"] = "CLIENT"
-    plan_type: Literal["STANDARD", "VIP"] = "STANDARD"
     zone_name: str = Field(default="Biyem-Assi", min_length=2, max_length=100)
     responsibilities: str = Field(default="", max_length=300)
 
@@ -42,12 +41,19 @@ class UserOutSchema(BaseModel):
 
 class CollectionCreateSchema(BaseModel):
     user_id: int = Field(gt=0)
-    service_type: Literal["PLANIFIEE", "EXPRESS_VIP", "A_LA_DEMANDE"] = "PLANIFIEE"
+    service_type: Literal[
+        "STANDARD",
+        "VIP",
+        "A_LA_DEMANDE",
+        "PLANIFIEE",
+        "EXPRESS_VIP",
+    ] = "STANDARD"
     frequency: str = Field(default="HEBDOMADAIRE", max_length=30)
     period_label: str = Field(default="Semaine 1 (07h-10h)", max_length=120)
     days: List[str] = Field(default_factory=list)
     quantity_kg: float = Field(gt=0, le=5000, default=10.0)
     payment_method: str = Field(default="MTN_MOMO", max_length=30)
+    payment_phone: Optional[str] = Field(default=None, max_length=30)
 
 
 class AssignEmployeeSchema(BaseModel):

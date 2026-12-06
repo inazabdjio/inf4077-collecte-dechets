@@ -1,7 +1,41 @@
+import re
 from datetime import datetime, timezone
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 from sqlalchemy.orm import Session
 from models import CollectionOrder, PaymentRecord, User
+
+
+def normalize_service_type(service_type: str) -> str:
+    raw = (service_type or "STANDARD").strip().upper()
+    if raw in ("VIP", "EXPRESS_VIP"):
+        return "VIP"
+    if raw == "A_LA_DEMANDE":
+        return "A_LA_DEMANDE"
+    return "STANDARD"
+
+
+def validate_payment_phone_for_method(payment_method: str, phone: Optional[str]) -> str:
+    digits = re.sub(r"\D", "", str(phone or ""))
+    if digits.startswith("237") and len(digits) >= 11:
+        digits = digits[3:]
+
+    if len(digits) < 8:
+        raise ValueError("Numero de paiement invalide.")
+
+    method = (payment_method or "MTN_MOMO").strip().upper()
+    mtn_pattern = re.compile(r"^(67\d{7}|65[0-4]\d{6}|68\d{7})$")
+    orange_pattern = re.compile(r"^(69\d{7}|65[5-9]\d{6})$")
+
+    if method == "MTN_MOMO" and not mtn_pattern.match(digits):
+        raise ValueError(
+            "Ce numero ne correspond pas aux prefixes MTN Mobile Money (ex. 67..., 650-654..., 68...)."
+        )
+    if method == "ORANGE_MONEY" and not orange_pattern.match(digits):
+        raise ValueError(
+            "Ce numero ne correspond pas aux prefixes Orange Money (ex. 69..., 655-659...)."
+        )
+
+    return digits
 
 
 def compute_collection_pricing(
@@ -11,38 +45,31 @@ def compute_collection_pricing(
     quantity_kg: float,
 ) -> Tuple[float, float, float, str]:
     """
-    Calcule (excess_kg, extra_fee, total_amount, payment_kind) selon :
-    - Client STANDARD : quota hebdomadaire prédéfini ; dépassement -> frais supplémentaires.
-    - Client VIP : abonnement mensuel étendu, priorité et avantages.
-    - Collecte A_LA_DEMANDE ou EXPRESS_VIP : demande ponctuelle / hors planning.
+    Calcule (excess_kg, extra_fee, total_amount, payment_kind) selon le type de service
+    choisi sur le dashboard client :
+    - STANDARD : quota hebdomadaire de reference ; depassement -> excedent + frais supplementaires.
+    - VIP : service VIP prioritaire et etendu.
+    - A_LA_DEMANDE : collecte ponctuelle / hors planning calculee selon la quantite.
     """
     qty = max(0.5, float(quantity_kg))
-    plan = (user.plan_type or "STANDARD").upper()
-    stype = (service_type or "PLANIFIEE").upper()
+    stype = normalize_service_type(service_type)
 
-    if stype == "EXPRESS_VIP":
-        if plan == "VIP":
-            return 0.0, 0.0, 0.0, "AVANTAGE_VIP_INCLUS"
-        return 0.0, 0.0, 2000.0, "SERVICE_EXPRESS_VIP"
+    if stype == "VIP":
+        return 0.0, 0.0, 1500.0, "SERVICE_VIP"
 
     if stype == "A_LA_DEMANDE":
-        rate_per_kg = 50.0 if plan == "VIP" else 100.0
+        rate_per_kg = 100.0
         amount = round(qty * rate_per_kg, 2)
-        return 0.0, 0.0, amount, "COLLECTE_A_LA_DEMANDE"
+        return 0.0, 0.0, amount, "SERVICE_A_LA_DEMANDE"
 
-    # Service planifié régulier
     clean_days = [d.strip() for d in (days or []) if d and d.strip()]
     nb_days = max(1, len(clean_days))
-
-    if plan == "VIP":
-        return 0.0, 0.0, 1500.0, "ABONNEMENT_MENSUEL_VIP"
-
     quota = float(user.weekly_quota_kg if user.weekly_quota_kg is not None else 25.0)
     base_amount = 500.0 * nb_days
     excess_kg = round(max(0.0, qty - quota), 2)
     extra_fee = round(excess_kg * 80.0, 2)
     total = round(base_amount + extra_fee, 2)
-    kind = "SUPPLEMENT_QUOTA_STANDARD" if extra_fee > 0 else "ABONNEMENT_STANDARD"
+    kind = "SUPPLEMENT_QUOTA_STANDARD" if extra_fee > 0 else "SERVICE_STANDARD"
     return excess_kg, extra_fee, total, kind
 
 
@@ -55,10 +82,15 @@ def create_collection_with_payment(
     days: List[str],
     quantity_kg: float,
     payment_method: str,
+    payment_phone: Optional[str] = None,
 ) -> Tuple[CollectionOrder, PaymentRecord]:
+    stype = normalize_service_type(service_type)
+    clean_method = (payment_method or "MTN_MOMO").strip().upper()
+    validate_payment_phone_for_method(clean_method, payment_phone or user.phone)
+
     excess_kg, extra_fee, total_amount, payment_kind = compute_collection_pricing(
         user=user,
-        service_type=service_type,
+        service_type=stype,
         days=days,
         quantity_kg=quantity_kg,
     )
@@ -69,7 +101,7 @@ def create_collection_with_payment(
 
     order = CollectionOrder(
         user_id=user.id,
-        service_type=service_type.upper(),
+        service_type=stype,
         frequency=(frequency or "HEBDOMADAIRE").upper(),
         period_label=clean_period,
         days_label=days_str,
@@ -89,7 +121,7 @@ def create_collection_with_payment(
         user_id=user.id,
         collection_id=order.id,
         payment_kind=payment_kind,
-        method=(payment_method or "MTN_MOMO").upper(),
+        method=clean_method,
         reference=reference,
         amount=total_amount,
         status="CONFIRME",

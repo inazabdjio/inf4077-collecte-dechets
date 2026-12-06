@@ -14,11 +14,14 @@ SYSTEM_PROMPT = (
     "Reponds de facon naturelle, claire, utile et fidele au fonctionnement reel de l'application. "
     "Ne fais jamais de 'rappel' ou de remarque metalinguistique sur ce que l'application calcule ou ne calcule pas, "
     "et n'invente jamais de chiffres ou tarifs fictifs non presents dans le code ou les regles connues. "
-    "Explique simplement les procedes et calculs reels de l'application (comme le calcul de l'excedent / surplus "
-    "en kg par rapport au quota de reference, par exemple quantite estimee moins le quota de 25 kg/sem en formule Standard, "
-    "la prise en compte d'un supplement de quota ou d'une collecte a la demande, les choix de service, frequence, "
-    "periode/creneau, jours souhaites et quantite estimee en kg, le paiement via MTN Mobile Money ou Orange Money avec "
-    "historique des transactions, la validation et l'affectation des employes par l'administrateur et le suivi des statuts). "
+    "Explique simplement les procedes et calculs reels de l'application : l'inscription sans formule imposée "
+    "a l'avance, la connexion avec le nom complet et le code PIN, le choix direct des trois services sur le "
+    "tableau de bord client (Service Standard, Service VIP, Service A la demande), le calcul de l'excedent / "
+    "surplus en kg par rapport au quota de reference (par exemple quantite estimee moins le quota de 25 kg/sem), "
+    "la frequence, la periode/creneau, les jours souhaites et la quantite estimee en kg, le paiement via MTN "
+    "Mobile Money ou Orange Money avec saisie du numero et verification des prefixes operateurs (MTN : 67, "
+    "650-654, 68 ; Orange : 69, 655-659) ainsi que l'historique des transactions, la validation et "
+    "l'affectation des employes par l'administrateur et le suivi des statuts. "
     "Reponds en francais direct, sans asterisques (** ou *)."
 )
 
@@ -55,15 +58,26 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
 
     if not norm_q:
         return (
-            "Posez une question sur le fonctionnement de l'application : calcul du surplus/excedent de dechets "
-            "par rapport au quota (25 kg/sem en Standard), collecte a la demande ou planifiee, formule ou service "
-            "Express VIP, paiements MTN Mobile Money ou Orange Money avec historique, validation et affectation des "
-            "employes et suivi des statuts.",
+            "Posez une question sur le fonctionnement de l'application : connexion par nom complet et code PIN, "
+            "choix des trois services (Standard, VIP, A la demande) sur le tableau de bord client, calcul du "
+            "surplus/excedent par rapport au quota (25 kg/sem), paiements MTN Mobile Money ou Orange Money avec "
+            "prefixes operateurs et historique, validation et affectation des employes et suivi des statuts.",
             "empty_prompt",
             0.9,
         )
 
     matches: list[tuple[str, float, str]] = []
+
+    if _has_any(norm_q, [
+        "connexion", "connecter", "inscription", "inscrire", "compte", "nom complet", "pin", "mot de passe"
+    ]):
+        matches.append((
+            "authentification",
+            0.95,
+            "Lors de l'inscription, vous renseignez vos informations (nom complet, telephone, code PIN, role et "
+            "zone/quartier) sans formule imposee a l'avance. Pour vous connecter ensuite, saisissez votre nom "
+            "complet et votre code PIN."
+        ))
 
     if _has_any(norm_q, [
         "surplus", "excedent", "standard", "quota", "limite", "hebdomadaire",
@@ -73,21 +87,22 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
             "surplus_et_quota",
             0.96,
             "Dans l'application, le surplus (ou excedent) correspond a la quantite estimee depassant le quota de "
-            "reference (par exemple 25 kg/semaine en formule Standard : si vous saisissez 26 kg, l'excedent est de "
-            "1.0 kg). Ce depassement genere un supplement de quota dans l'estimation, ou vous pouvez opter pour une "
-            "collecte a la demande, valider le paiement et suivre la collecte."
+            "reference (par exemple 25 kg/semaine en Service Standard : si vous saisissez 26 kg, l'excedent est de "
+            "1.0 kg). Ce depassement genere un supplement de quota dans l'estimation, ou vous pouvez choisir le "
+            "Service A la demande, valider le paiement et suivre la collecte."
         ))
 
     if _has_any(norm_q, [
-        "demande", "ponctuelle", "vider", "ordures", "poubelle", "pleine", "planifiee", "planning", "creneau", "periode", "jour"
+        "demande", "ponctuelle", "vider", "ordures", "poubelle", "pleine", "planifiee",
+        "planning", "creneau", "periode", "jour", "service", "services"
     ]):
         matches.append((
-            "collecte_a_la_demande",
+            "services_et_demande",
             0.95,
-            "Pour demander une collecte a la demande dans l'espace client : choisissez « Collecte a la demande (Hors planning) » "
-            "dans Type de service, renseignez la Frequence, la Periode / Creneau horaire, la Quantite estimee (kg) et les "
-            "Jours de collecte souhaites, selectionnez MTN Mobile Money ou Orange Money, puis validez. L'administrateur "
-            "affecte ensuite un employe et vous suivez le statut de la collecte."
+            "Sur le tableau de bord client, vous choisissez directement entre trois services : Service Standard, "
+            "Service VIP ou Service A la demande. Renseignez la frequence, la periode/creneau horaire, la quantite "
+            "estimee (kg) et les jours souhaites, saisissez votre numero de paiement MTN ou Orange, puis validez. "
+            "L'administrateur affecte ensuite un employe et vous suivez le statut de la collecte."
         ))
 
     if _has_any(norm_q, [
@@ -96,23 +111,26 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
         matches.append((
             "service_vip",
             0.94,
-            "La formule VIP et le service Express / Prioritaire VIP permettent de beneficier d'un traitement prioritaire "
-            "et de conditions etendues dans l'application, avec choix du creneau, de la quantite estimee et du moyen de "
-            "paiement (MTN Mobile Money ou Orange Money)."
+            "Le Service VIP se choisit directement sur le tableau de bord client et offre un traitement prioritaire "
+            "et etendu, avec choix du creneau, de la quantite estimee et du paiement via MTN Mobile Money ou "
+            "Orange Money."
         ))
 
     if _has_any(norm_q, [
-        "paiement", "paiements", "payer", "momo", "mtn", "orange", "historique", "transactions", "reference"
+        "paiement", "paiements", "payer", "momo", "mtn", "orange", "historique",
+        "transactions", "reference", "numero", "prefixe", "prefixes"
     ]):
         matches.append((
             "paiements_et_historique",
             0.93,
-            "Les paiements se font via MTN Mobile Money ou Orange Money lors de la creation de la collecte, et "
-            "l'historique des paiements (avec reference, motif et statut) est conserve dans l'application."
+            "Lors du paiement, choisissez MTN Mobile Money ou Orange Money et saisissez le numero correspondant aux "
+            "prefixes de l'operateur (MTN : 67, 650-654, 68 ; Orange : 69, 655-659). L'historique des paiements "
+            "(avec reference, motif et statut) est ensuite disponible dans l'application."
         ))
 
     if _has_any(norm_q, [
-        "employe", "personnel", "affecter", "affecte", "agent", "statut", "etat", "validation", "admin", "suivi", "collectee", "en cours"
+        "employe", "personnel", "affecter", "affecte", "agent", "statut", "etat",
+        "validation", "admin", "suivi", "collectee", "en cours"
     ]):
         matches.append((
             "roles_et_suivi",
@@ -133,9 +151,10 @@ def _local_fallback_reply(question: str, context: dict[str, Any] | None = None) 
     zone_note = f" (zone : {ctx.get('zone')})" if ctx.get("zone") else ""
     return (
         f"Je reponds sur le fonctionnement de l'application INF4077 a Yaounde 6{zone_note} : "
-        "calcul du surplus/excedent par rapport au quota (25 kg/sem en Standard), collecte planifiee ou a la demande, "
-        "formule ou service Express VIP, paiements MTN Mobile Money ou Orange Money avec historique, validation et "
-        "affectation des employes par l'administrateur et suivi des statuts.",
+        "connexion par nom complet et code PIN, choix des trois services (Standard, VIP, A la demande) sur le "
+        "tableau de bord client, calcul du surplus/excedent par rapport au quota (25 kg/sem), paiements MTN "
+        "Mobile Money ou Orange Money avec prefixes operateurs et historique, validation et affectation des "
+        "employes par l'administrateur et suivi des statuts.",
         "grounded_process",
         0.85,
     )

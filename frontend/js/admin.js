@@ -118,12 +118,12 @@ function renderAdminUsers(users) {
       return `<article class="list-item">
         <div class="item-top">
           <strong>${escapeHtml(u.full_name)} (${escapeHtml(u.phone)})</strong>
-          <span class="tag">${escapeHtml(u.role)} ${u.role === "CLIENT" ? "• " + escapeHtml(u.plan_type) : ""} ${
+          <span class="tag">${escapeHtml(u.role)} ${
             isEmp ? "• " + (approved ? "VALIDE" : "EN ATTENTE") : ""
           }</span>
         </div>
         <div>Zone : <strong>${escapeHtml(u.zone_name)}</strong>${
-          u.role === "CLIENT" ? ` • Quota : <strong>${Number(u.weekly_quota_kg)} kg/sem</strong>` : ""
+          u.role === "CLIENT" ? ` • Quota standard : <strong>${Number(u.weekly_quota_kg || 25)} kg/sem</strong>` : ""
         }</div>
         ${
           u.responsibilities
@@ -166,7 +166,9 @@ function renderAdminPayments(payments) {
           <strong>Ref : ${escapeHtml(p.reference)}</strong>
           <span class="tag">${escapeHtml(p.status)}</span>
         </div>
-        <div>Motif : <strong>${escapeHtml(p.payment_kind)}</strong> • Moyen : <strong>${escapeHtml(p.method)}</strong> • Montant : <strong>${formatFcfa(p.amount)}</strong></div>
+        <div>Motif : <strong>${escapeHtml(p.payment_kind)}</strong> • Moyen : <strong>${escapeHtml(p.method)}</strong>${
+          p.phone ? ` • Numero : <strong>${escapeHtml(p.phone)}</strong>` : ""
+        } • Montant : <strong>${formatFcfa(p.amount)}</strong></div>
       </article>`
     )
     .join("");

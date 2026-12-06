@@ -76,6 +76,13 @@ function setLocalStore(db) {
   localStorage.setItem(FALLBACK_DB_KEY, JSON.stringify(db));
 }
 
+function normalizeName(name) {
+  return String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ");
+}
+
 async function requestApi(path, options = {}, timeoutMs = 12000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -102,53 +109,68 @@ async function requestApi(path, options = {}, timeoutMs = 12000) {
 }
 
 export const ApiService = {
-  async login(phone, pin) {
+  async login(fullName, pin) {
+    const cleanName = String(fullName || "").trim().replace(/\s+/g, " ");
+    const cleanPin = String(pin || "").trim();
     try {
       return await requestApi("/api/auth/login", {
         method: "POST",
-        body: JSON.stringify({ phone: phone.trim(), pin: pin.trim() })
+        body: JSON.stringify({ full_name: cleanName, pin: cleanPin })
       });
     } catch (err) {
       if (err.message && !err.message.includes("Failed to fetch") && !err.message.includes("NetworkError")) {
         throw err;
       }
       const db = getLocalStore();
-      const user = db.users.find((u) => u.phone === phone.trim() && u.pin === pin.trim());
-      if (!user) throw new Error("Telephone ou code PIN incorrect.");
+      const targetNorm = normalizeName(cleanName);
+      const user = db.users.find(
+        (u) => normalizeName(u.full_name) === targetNorm && String(u.pin || "") === cleanPin
+      );
+      if (!user) throw new Error("Nom complet ou code PIN incorrect.");
       return { user };
     }
   },
 
   async register(payload) {
+    const cleanName = String(payload.full_name || "").trim().replace(/\s+/g, " ");
+    const cleanPhone = String(payload.phone || "").trim();
+    const cleanPin = String(payload.pin || "").trim();
+    const cleanZone = String(payload.zone_name || "").trim() || "Biyem-Assi";
+    const role = ["CLIENT", "EMPLOYEE", "ADMIN"].includes(payload.role) ? payload.role : "CLIENT";
+
     try {
       return await requestApi("/api/auth/register", {
         method: "POST",
-        body: JSON.stringify(payload)
+        body: JSON.stringify({
+          full_name: cleanName,
+          phone: cleanPhone,
+          pin: cleanPin,
+          role,
+          zone_name: cleanZone
+        })
       });
     } catch (err) {
       if (err.message && !err.message.includes("Failed to fetch") && !err.message.includes("NetworkError")) {
         throw err;
       }
       const db = getLocalStore();
-      if (db.users.some((u) => u.phone === payload.phone.trim())) {
+      if (db.users.some((u) => u.phone === cleanPhone)) {
         throw new Error("Ce numero de telephone est deja enregistre.");
       }
-      const role = ["CLIENT", "EMPLOYEE", "ADMIN"].includes(payload.role) ? payload.role : "CLIENT";
-      const plan = role === "ADMIN" || payload.plan_type === "VIP" ? "VIP" : "STANDARD";
       const isEmployee = role === "EMPLOYEE";
       const user = {
         id: Date.now(),
-        full_name: payload.full_name.trim(),
-        phone: payload.phone.trim(),
-        pin: payload.pin.trim(),
+        full_name: cleanName,
+        phone: cleanPhone,
+        pin: cleanPin,
         role,
-        plan_type: plan,
-        weekly_quota_kg: role === "ADMIN" ? 999 : plan === "VIP" ? 100 : 25,
-        zone_name: payload.zone_name.trim() || "Biyem-Assi",
+        plan_type: "STANDARD",
+        weekly_quota_kg: role === "ADMIN" ? 999 : 25,
+        zone_name: cleanZone,
         responsibilities:
           role === "ADMIN"
             ? "Gestion globale, plannings, personnel et paiements"
-            : role === "EMPLOYEE"
+            : isEmployee
             ? "Collecte et suivi des operations affectees"
             : "",
         status: isEmployee ? "EN_ATTENTE" : "ACTIF",
@@ -247,31 +269,27 @@ export const ApiService = {
     } catch {
       const db = getLocalStore();
       const qty = Math.max(0.5, Number(payload.quantity_kg) || 10);
-      const plan = (user.plan_type || "STANDARD").toUpperCase();
-      const stype = (payload.service_type || "PLANIFIEE").toUpperCase();
+      const stype = String(payload.service_type || "STANDARD").toUpperCase();
       const days = Array.isArray(payload.days) ? payload.days : [];
+      const quota = Number(user.weekly_quota_kg || 25);
 
       let excessKg = 0;
       let extraFee = 0;
       let totalAmount = 0;
-      let paymentKind = "ABONNEMENT_STANDARD";
+      let paymentKind = "SERVICE_STANDARD";
 
-      if (stype === "EXPRESS_VIP") {
-        totalAmount = plan === "VIP" ? 0 : 2000;
-        paymentKind = plan === "VIP" ? "AVANTAGE_VIP_INCLUS" : "SERVICE_EXPRESS_VIP";
-      } else if (stype === "A_LA_DEMANDE") {
-        totalAmount = Math.round(qty * (plan === "VIP" ? 50 : 100) * 100) / 100;
-        paymentKind = "COLLECTE_A_LA_DEMANDE";
-      } else if (plan === "VIP") {
+      if (stype === "VIP") {
         totalAmount = 1500;
-        paymentKind = "ABONNEMENT_MENSUEL_VIP";
+        paymentKind = "SERVICE_VIP";
+      } else if (stype === "A_LA_DEMANDE") {
+        totalAmount = Math.round(qty * 100 * 100) / 100;
+        paymentKind = "SERVICE_A_LA_DEMANDE";
       } else {
-        const quota = Number(user.weekly_quota_kg || 25);
         const base = 500 * Math.max(1, days.length);
         excessKg = Math.round(Math.max(0, qty - quota) * 100) / 100;
         extraFee = Math.round(excessKg * 80 * 100) / 100;
         totalAmount = Math.round((base + extraFee) * 100) / 100;
-        paymentKind = extraFee > 0 ? "SUPPLEMENT_QUOTA_STANDARD" : "ABONNEMENT_STANDARD";
+        paymentKind = extraFee > 0 ? "SUPPLEMENT_QUOTA_STANDARD" : "SERVICE_STANDARD";
       }
 
       const order = {
@@ -296,6 +314,7 @@ export const ApiService = {
         collection_id: order.id,
         payment_kind: paymentKind,
         method: payload.payment_method || "MTN_MOMO",
+        phone: payload.payment_phone || user.phone || "",
         reference: `TX-${Date.now()}-${order.id}`,
         amount: totalAmount,
         status: "CONFIRME",

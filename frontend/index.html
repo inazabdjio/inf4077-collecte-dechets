@@ -35,8 +35,8 @@
 
       <form id="loginForm" class="stack">
         <label class="form-group">
-          <span>Numero de telephone</span>
-          <input id="loginPhone" type="tel" placeholder="Numero de telephone" required />
+          <span>Nom complet</span>
+          <input id="loginName" type="text" placeholder="Nom complet" required />
         </label>
 
         <label class="form-group">
@@ -76,18 +76,10 @@
           </label>
 
           <label class="form-group">
-            <span>Formule (si Client)</span>
-            <select id="regPlan">
-              <option value="STANDARD">Standard</option>
-              <option value="VIP">VIP</option>
-            </select>
+            <span>Zone / Quartier</span>
+            <input id="regZone" type="text" placeholder="Zone ou quartier" required />
           </label>
         </div>
-
-        <label class="form-group">
-          <span>Zone / Quartier</span>
-          <input id="regZone" type="text" placeholder="Zone ou quartier" required />
-        </label>
 
         <button type="submit" class="btn btn-primary">Creer le compte</button>
       </form>
