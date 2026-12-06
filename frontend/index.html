@@ -40,11 +40,36 @@
         </label>
 
         <label class="form-group">
-          <span>Code PIN</span>
-          <input id="loginPin" type="password" placeholder="Code PIN" required />
+          <span>Code PIN / Mot de passe</span>
+          <input id="loginPin" type="password" placeholder="Code PIN / Mot de passe" required />
         </label>
 
         <button type="submit" class="btn btn-primary">Connexion</button>
+
+        <div class="stack" style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(0,0,0,0.1);">
+          <span class="muted"><strong>Comptes par defaut :</strong></span>
+
+          <div class="list-item">
+            <div><strong>Administrateur par defaut :</strong> ADMIN AMINI • Mot de passe : <strong>admin</strong></div>
+            <div class="item-actions">
+              <button type="button" class="btn btn-secondary btn-sm" data-preset-name="ADMIN AMINI" data-preset-pin="admin">Pre-remplir Admin</button>
+            </div>
+          </div>
+
+          <div class="list-item">
+            <div><strong>Employe par defaut :</strong> Serge Essomba • Mot de passe : <strong>1234</strong></div>
+            <div class="item-actions">
+              <button type="button" class="btn btn-secondary btn-sm" data-preset-name="Serge Essomba" data-preset-pin="1234">Pre-remplir Employe</button>
+            </div>
+          </div>
+
+          <div class="list-item">
+            <div><strong>Client par defaut :</strong> ZABDJIO INA • Mot de passe : <strong>inalove</strong></div>
+            <div class="item-actions">
+              <button type="button" class="btn btn-secondary btn-sm" data-preset-name="ZABDJIO INA" data-preset-pin="inalove">Pre-remplir Client</button>
+            </div>
+          </div>
+        </div>
       </form>
 
       <form id="registerForm" class="stack hidden">
@@ -91,3 +116,5 @@
   <script type="module" src="./js/auth.js"></script>
 </body>
 </html>
+
+

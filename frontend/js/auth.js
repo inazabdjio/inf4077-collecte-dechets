@@ -44,11 +44,25 @@ function redirectByRole(user) {
   }
 }
 
+function bindPresetButtons() {
+  document.querySelectorAll("button[data-preset-name]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nameInput = document.getElementById("loginName");
+      const pinInput = document.getElementById("loginPin");
+      if (nameInput) nameInput.value = btn.dataset.presetName || "";
+      if (pinInput) pinInput.value = btn.dataset.presetPin || "";
+      clearAuthAlert();
+    });
+  });
+}
+
 function initAuthPage() {
   const tabLogin = document.getElementById("tabLogin");
   const tabRegister = document.getElementById("tabRegister");
   const loginForm = document.getElementById("loginForm");
   const registerForm = document.getElementById("registerForm");
+
+  bindPresetButtons();
 
   if (tabLogin) {
     tabLogin.addEventListener("click", (e) => {
